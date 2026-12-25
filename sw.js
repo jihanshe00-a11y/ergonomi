@@ -1,6 +1,6 @@
 /* GOTRAK - membuat aplikasi bisa dibuka tanpa sinyal, dan mengirim antrean saat sinyal kembali.
    Kalau index.html diperbarui, naikkan angka VERSI. */
-const VERSI = 'gotrak-7';
+const VERSI = 'gotrak-8';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
@@ -20,7 +20,7 @@ async function kirim() {
   await navigator.locks.request('gotrak-sync', async () => {
     const db = await p(indexedDB.open('gotrak', 1));
     const set = await p(db.transaction('kv').objectStore('kv').get('set')) || {};
-    if (!set.url || !set.key) return;
+    if (!set.url || !set.key || set.putus || set.peran === 'daftar' || (set.akun && set.akun.status !== 'Aktif')) return;
     const all = await p(db.transaction('rec').objectStore('rec').getAll());
     for (const r of all.filter(x => x.status === 'pending')) {
       const { out, photos, status, err, ...rec } = r;
@@ -32,6 +32,7 @@ async function kirim() {
           photos: photos.filter(f => f.data && !f.url).map(f => ({ id: f.id, data: f.data }))
         })
       }).then(x => x.json());
+      if (res.code === 'MILIK') continue;
       if (!res.ok) return; // kunci salah dll.: ditampilkan saat aplikasi dibuka
       const st = db.transaction('rec', 'readwrite').objectStore('rec');
       const now = await p(st.get(r.id));

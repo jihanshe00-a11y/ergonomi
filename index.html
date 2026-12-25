@@ -431,8 +431,8 @@ async function load(){
   SET=await pr(db.transaction('kv').objectStore('kv').get('set'))||SET; LAP=await pr(db.transaction('kv').objectStore('kv').get('lap'))||LAP;
 }
 const siap = () => SET.key && (GAS||SET.url);
-function call(o){
-  const body=JSON.stringify({...o,key:SET.key});
+function call(o,key=SET.key){
+  const body=JSON.stringify({...o,key});
   if(GAS) return new Promise((ok,no)=>google.script.run.withSuccessHandler(x=>ok(JSON.parse(x))).withFailureHandler(no).api(body));
   // text/plain supaya browser tidak mengirim preflight, yang tidak dilayani Apps Script
   return fetch(SET.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body}).then(r=>r.json());
@@ -442,7 +442,9 @@ const kunci = f => navigator.locks ? navigator.locks.request('gotrak-sync',f) : 
 async function sync(manual){
   if(sending) return;
   if(!siap()){ if(manual){ go('set'); toast('Isi sambungan ke Google Sheet dulu.'); } return bar(); }
-  if(!pend().length){ if(manual) toast('Semua data sudah terkirim.'); netErr=''; return bar(); }
+  if(SET.peran==='daftar'||SET.putus){ if(manual){ F.lewati=false; go('akun'); } netErr=pend().length?'Masuk ke akun dulu':''; return bar(); }
+  if(!pend().length){ if(manual) toast('Semua data sudah terkirim.'); netErr=''; if(manual&&petugas()) selaras().then(draw).catch(()=>{}); return bar(); }
+  if(ditahan()){ if(manual||Date.now()-cekAkun>12e4){ cekAkun=Date.now(); await selaras().catch(()=>{}); } if(ditahan()){ netErr=ditahan(); if(manual) toast(netErr+'. Data aman di perangkat ini.'); return bar(); } }
   sending=true; bar(); let n=0;
   try{ await kunci(async()=>{
     if(db){ const st=await pr(db.transaction('rec').objectStore('rec').getAll()); st.forEach(x=>{ if(x.status==='synced'&&R.get(x.id)?.status==='pending'&&R.get(x.id).updatedAt===x.updatedAt) R.set(x.id,x); }); }
@@ -451,25 +453,41 @@ async function sync(manual){
       const res=await call({action:'save',id:r.id,type:r.type,flat:out.flat,color:out.color,
         rec:{...rec,photos:photos.map(f=>({id:f.id,url:f.url||''}))},
         photos:photos.filter(f=>f.data&&!f.url).map(f=>({id:f.id,data:f.data}))});
-      if(!res.ok){ if(res.code==='KEY'&&petugas()){ SET.putus=true; await kv('set',SET); } const e=new Error(res.error); e.server=true; throw e; }
+      if(res.code==='MILIK'){ await put({...R.get(r.id),status:'synced'}); toast(res.error); continue; }
+      if(!res.ok){ await tolak(res); const e=new Error(res.error); e.server=true; throw e; }
       const now=R.get(r.id); if(!now) continue;
       now.photos.forEach(f=>{ if(res.photos[f.id]) f.url=res.photos[f.id]; });
       if(now.updatedAt===at){ now.status='synced'; n++; if(now.deleted){ await drop(now.id); continue; } }
       await put(now);
     }
   }); netErr=''; if(n) toast(n+' data terkirim ke Google Sheet.'); }
-  catch(e){ netErr = e.server ? e.message : 'Belum ada sambungan'; if(manual||e.server) toast(e.server?'Gagal dikirim: '+e.message:'Belum tersambung. Data aman di perangkat dan akan dikirim otomatis.'); }
+  catch(e){ netErr = SET.putus||SET.peran==='daftar' ? 'Masuk ke akun dulu' : ditahan() || (e.server ? e.message : 'Belum ada sambungan'); if(manual||e.server) toast(e.server?'Gagal dikirim: '+e.message:'Belum tersambung. Data aman di perangkat dan akan dikirim otomatis.'); }
   sending=false; bar(); if(V==='home') draw();
 }
 function daftarSync(){ if('serviceWorker' in navigator && !GAS) navigator.serviceWorker.getRegistration().then(g=>g&&g.sync&&g.sync.register('kirim')).catch(()=>{}); }
 /* ---------- peran, pilihan terpusat, undangan ---------- */
-const petugas = () => SET.peran==='petugas';
-let tO;
+// admin | daftar (sudah scan QR, belum punya akun) | petugas
+const petugas = () => SET.peran==='petugas'||SET.peran==='daftar';
+const ditahan = () => SET.akun?.status==='Menunggu'?'Menunggu persetujuan':SET.akun?.status==='Nonaktif'?'Akun dinonaktifkan admin':'';
+let tO, tP, cekAkun=0;
+async function tolak(res){ // server menolak: catat sebabnya supaya layar yang tepat muncul
+  if(res.code==='KEY'&&petugas()) SET.putus=true;
+  else if(res.code==='AKUN'){ SET.peran='daftar'; SET.daftar=SET.key; }
+  else if(res.code==='STATUS'&&SET.akun) SET.akun.status=res.status;
+  else return; await kv('set',SET); }
 function ubahOpsi(){ if(petugas()) return kv('set',SET); SET.opsiBaru=Date.now(); kv('set',SET); clearTimeout(tO); tO=setTimeout(()=>selaras().catch(()=>{}),1500); }
-async function selaras(res){ // peran + daftar departemen/jabatan disamakan dengan Sheet
-  if(!siap()) return; res??=await call({action:'ping'});
-  if(!res.ok){ if(res.code==='KEY'&&petugas()){ SET.putus=true; await kv('set',SET); } return res; }
-  delete SET.putus; SET.peran=res.peran||'admin'; SET.lamaServer=!res.peran;
+const profil = () => ({nama:SET.penguji||'',jabatan:SET.jabatan||'',perusahaan:SET.perusahaan||'',nip:SET.nip||''});
+const pakaiProfil = p => { SET.penguji=p.nama; SET.jabatan=p.jabatan; SET.perusahaan=p.perusahaan; SET.nip=p.nip; if('ttd' in p){ if(p.ttd) SET.ttd=p.ttd; else delete SET.ttd; } };
+const profilKurang = () => [[SET.penguji,'nama'],[SET.jabatan,'jabatan'],[SET.perusahaan,'perusahaan'],[SET.ttd,'tanda tangan']].filter(x=>!(x[0]||'').trim()).map(x=>x[1]);
+function ubahProfil(){ if(!SET.akun) return; SET.profilBaru=Date.now(); kv('set',SET); clearTimeout(tP); tP=setTimeout(()=>selaras().catch(()=>{}),1500); }
+async function selaras(res){ // peran, status akun, profil, dan daftar pilihan disamakan dengan Sheet
+  if(!siap()) return; const kunciAwal=SET.key; res??=await call({action:'ping'}); if(SET.key!==kunciAwal) return res;
+  if(!res.ok){ await tolak(res); return res; }
+  delete SET.putus; SET.peran=res.peran||'admin'; if(res.peran==='daftar') SET.daftar=SET.key;
+  SET.lamaServer=SET.peran==='admin'&&res.menunggu==null; SET.menunggu=res.menunggu||0;
+  if(res.profil){ const baruAktif=SET.akun?.status!=='Aktif'&&res.status==='Aktif'&&SET.akun; SET.akun={hp:res.profil.hp,status:res.status}; if(baruAktif) toast('Akun kamu sudah disetujui.');
+    if(SET.profilBaru){ const at=SET.profilBaru, p=profil(); if(p.nama&&p.jabatan&&p.perusahaan){ const k=await call({action:'profil',profil:{...p,ttd:SET.ttd||''}}); if(k.ok&&SET.profilBaru===at) delete SET.profilBaru; } }
+    else pakaiProfil(res.profil); }
   if(res.peran){ const isiLokal=Object.values(SET.opsi||{}).some(a=>a.length);
     if(!petugas()&&(SET.opsiBaru||(!res.opsi&&isiLokal))){ const at=SET.opsiBaru, k=await call({action:'opsi',opsi:SET.opsi}); if(k.ok&&SET.opsiBaru===at) delete SET.opsiBaru; }
     else if(res.opsi) SET.opsi=res.opsi; }
@@ -479,34 +497,78 @@ const bacaKode = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t
 const GS='https://script.google.com/', UNDANG='#gabung=';
 const linkUndang = k => location.origin+location.pathname.replace(/index\.html$/,'')+UNDANG+kode([SET.url.slice(GS.length,-5),k,SET.perusahaan||'',SET.alamat||'']);
 async function gabung(teks){ // teks = link undangan
-  let u; try{ const [a,k,pr,al]=bacaKode(teks.split(UNDANG)[1].trim()); u={url:GS+a+'/exec',key:k,perusahaan:pr,alamat:al}; if(!/^(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+$/.test(a)||!/^GTK-\w+$/.test(k)) throw 0; }catch(e){ return toast('Link undangan tidak lengkap. Minta link baru.'); }
+  let u; try{ const [a,k,pr,al]=bacaKode(teks.split(UNDANG)[1].trim()); u={url:GS+a+'/exec',key:k,daftar:k,induk:pr,alamat:al}; if(!/^(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+$/.test(a)||!/^GTK-\w+$/.test(k)) throw 0; }catch(e){ return toast('Link undangan tidak lengkap. Minta link baru.'); }
   if(siap()&&petugas()&&SET.url!==u.url){ // petugas terkunci ke Sheet-nya, kecuali sambungan lama memang sudah mati
     if(!navigator.onLine) return toast('Perlu sinyal untuk memeriksa undangan ini.');
     const lama=await call({action:'ping'}).catch(()=>null); if(lama?.ok) return toast('Perangkat ini terkunci ke Google Sheet yang sekarang. Undangan ke Sheet lain tidak dipakai.');
     if(!await tanya('Undangan ini mengarah ke Google Sheet lain. Data yang belum terkirim akan masuk ke sana. Lanjutkan hanya kalau link ini dari admin.','Lanjutkan')) return; }
-  else if(siap()&&!petugas()&&(SET.url!==u.url||SET.key!==u.key)&&!await tanya('Perangkat ini tersambung sebagai admin. Kalau dilanjutkan, perangkat ini menjadi petugas dan kunci admin di sini terhapus.','Jadi petugas')) return;
-  Object.assign(SET,u,{peran:'petugas'}); delete SET.putus; delete SET.opsiBaru; await kv('set',SET);
-  if(!(SET.penguji||'').trim()){ const n=await tulis('Tersambung. Siapa nama kamu? Nama ini tercatat sebagai penguji di setiap data.','Simpan'); if(n.trim()) SET.penguji=n.trim(); await kv('set',SET); }
-  try{ const r=await selaras(); toast(r.ok?'Siap dipakai. Data otomatis masuk ke Google Sheet.':r.error); netErr=''; }catch(e){ toast('Undangan tersimpan. Sambungan dicek lagi saat ada sinyal.'); }
-  go('home'); sync(); }
+  else if(siap()&&!petugas()){ if(!await tanya('Perangkat ini tersambung sebagai admin. Kalau dilanjutkan, perangkat ini menjadi petugas: kunci admin dan salinan data yang sudah terkirim dihapus dari sini. Data di Google Sheet tetap ada.','Jadi petugas')) return;
+    for(const r of [...R.values()]) if(r.status==='synced') await drop(r.id); }
+  if(SET.akun&&SET.url===u.url&&!SET.putus){ SET.daftar=u.key; await kv('set',SET); toast('Kamu sudah masuk sebagai '+SET.penguji+'.'); return go('home'); }
+  const pertama=!siap(); Object.assign(SET,u,{peran:'daftar'}); delete SET.opsiBaru; delete SET.menunggu; if(!SET.akun) delete SET.putus; if(pertama) SET.perusahaan='';
+  await kv('set',SET); F.lewati=false; F.mode=SET.akun?'masuk':'baru'; go('akun');
+  try{ const r=await selaras(); if(!r.ok) toast('QR atau link ini sudah tidak berlaku. Minta yang terbaru ke admin.'); draw(); }catch(e){ toast('Perlu sinyal untuk membuat akun atau masuk.'); } }
 async function cekUndangan(){ if(!location.hash.startsWith(UNDANG)) return false; const h=location.hash; history.replaceState(null,'',location.pathname+location.search); await gabung(h); return true; }
 let undangan='';
 async function tulisSalin(t){ const i=document.createElement('textarea'); i.value=t; document.body.append(i); i.select(); const ok=document.execCommand('copy'); i.remove(); toast(ok?'Link disalin.':'Tidak bisa menyalin. Pakai tombol WhatsApp.'); }
 function vUndang(){ if(GAS||!siap()||petugas()) return '';
   let q=''; if(undangan){ const c=qrcode(0,'M'); c.addData(undangan); c.make(); q=c.createSvgTag({cellSize:4,margin:12,scalable:true}); }
-  return `<h2>Ajak pengguna lain</h2><p class="mut">Mereka cukup membuka link atau memindai QR; tidak perlu mengisi URL dan kunci. Undangan ini hanya untuk mengirim data, tidak bisa melihat data orang lain.</p>
-  ${undangan?`<div class="undang"><div class="qr">${q}</div><div class="row"><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Link aplikasi pengukuran ergonomi. Buka di Chrome (Android) atau Safari (iPhone), nanti otomatis tersambung:\n'+undangan)}">Kirim lewat WhatsApp</a><button class="btn" data-a="salinUndangan">Salin link</button><button class="btn danger" data-a="gantiUndangan">Batalkan undangan lama</button></div></div>`
-  :'<p><button class="btn p" data-a="undang">Buat link undangan</button></p>'}`; }
-async function mintaUndangan(ganti){ try{ const r=await call({action:'undang',ganti}); if(r.code==='ACTION'||(r.ok&&!r.kunci)) return toast('Perbarui dulu Kode.gs di Apps Script, lalu buat versi deployment baru.'); if(!r.ok) return toast(r.error); undangan=linkUndang(r.kunci); draw(); $('.undang').scrollIntoView({block:'center'}); if(ganti) toast('Undangan lama tidak berlaku lagi. Bagikan yang baru ini.'); }catch(e){ toast('Perlu sinyal untuk membuat undangan.'); } }
+  return `<h2>QR pendaftaran petugas</h2><p class="mut">Satu QR untuk semua, boleh dibagikan ke mitra kerja. Mereka memindai, membuat akun, lalu menunggu persetujuanmu sebelum datanya bisa masuk.</p>
+  ${undangan?`<div class="undang"><div class="qr">${q}</div><div class="row"><a class="btn p" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent('Link aplikasi pengukuran ergonomi. Buka di Chrome (Android) atau Safari (iPhone), lalu buat akun dengan nomor HP dan PIN:\n'+undangan)}">Kirim lewat WhatsApp</a><button class="btn" data-a="salinUndangan">Salin link</button><button class="btn danger" data-a="gantiUndangan">Ganti QR</button></div></div>`
+  :'<p><button class="btn p" data-a="undang">Tampilkan QR dan link</button></p>'}`; }
+async function mintaUndangan(ganti){ try{ const r=await call({action:'undang',ganti}); if(r.code==='ACTION'||(r.ok&&!r.kunci)) return toast('Perbarui dulu Kode.gs di Apps Script, lalu buat versi deployment baru.'); if(!r.ok) return toast(r.error); undangan=linkUndang(r.kunci); draw(); $('.undang').scrollIntoView({block:'center'}); if(ganti) toast('QR lama tidak bisa dipakai mendaftar lagi. Bagikan yang baru ini.'); }catch(e){ toast('Perlu sinyal untuk membuat undangan.'); } }
+/* ---------- akun petugas ---------- */
+const pilihPt = p => { const [o,k]=akar(p), v=get(o,k)||'', a=opsi('perusahaan'), lain=F.ptLain||(v&&!a.includes(v)); // daftar dari admin, dengan jalan keluar kalau perusahaannya belum ada
+  return !a.length?inp(p,'Perusahaan'):`<label class="f">Perusahaan<select data-pt="${p}"><option value="">Pilih…</option>${a.map(x=>`<option ${!lain&&x===v?'selected':''}>${esc(x)}</option>`).join('')}<option value="+" ${lain?'selected':''}>Lainnya, tulis sendiri</option></select></label>${lain?inp(p,'Nama perusahaan'):''}`; };
+const PIN = (p,l,x) => inp(p,l,{t:'password',m:'numeric',x:`maxlength="6" autocomplete="${x}"`});
+// layar wajib: buat akun/masuk, lalu lengkapi profil. Pengukuran yang sedang diisi tidak pernah diputus
+const gerbang = () => !petugas()||!['home','rekap','set','akun','profil'].includes(V)?'':SET.peran==='daftar'||SET.putus?(F.lewati?'':'akun'):SET.akun&&profilKurang().length?'profil':'';
+function vAkun(){
+  const a=F.a??={hp:SET.akun?.hp||'',nama:SET.penguji||'',jabatan:SET.jabatan||'',perusahaan:SET.perusahaan||''}, masuk=(F.mode??=SET.akun?'masuk':'baru')==='masuk';
+  return `<h1>${masuk?'Masuk':'Buat akun petugas'}</h1>
+  <div class="seg" role="group" style="margin:12px 0"><button data-a="modeAkun" data-v="baru" aria-pressed="${!masuk}">Buat akun</button><button data-a="modeAkun" data-v="masuk" aria-pressed="${masuk}">Sudah punya akun</button></div>
+  ${SET.putus&&SET.akun?'<div class="warn">Sesi di perangkat ini sudah berakhir. Masuk lagi dengan nomor HP dan PIN. Data di perangkat ini tetap aman.</div>':''}
+  ${masuk?`<div class="grid">${inp('f.a.hp','Nomor HP',{t:'tel',x:'autocomplete="tel"'})}${PIN('f.a.pin','PIN 6 angka','current-password')}</div><p><button class="btn p" data-a="masukAkun" ${F.sibuk?'disabled':''}>${F.sibuk?'Memeriksa…':'Masuk'}</button></p><p class="mut">Lupa PIN? Minta admin meresetnya.</p>`
+  :`<div class="grid">${inp('f.a.nama','Nama lengkap',{x:'autocomplete="name"'})}${inp('f.a.jabatan','Jabatan')}${pilihPt('f.a.perusahaan')}${inp('f.a.nip','NIP/No. Reg',{i:'(opsional)'})}${inp('f.a.hp','Nomor HP',{t:'tel',x:'autocomplete="tel"'})}${PIN('f.a.pin','Buat PIN 6 angka','new-password')}${PIN('f.a.pin2','Ulangi PIN','new-password')}</div>
+  <p class="mut">Akun dan data pengukuran yang kamu kirim tersimpan di Google Sheet milik ${esc(SET.induk||'admin aplikasi ini')}.</p><p><button class="btn p" data-a="buatAkun" ${F.sibuk?'disabled':''}>${F.sibuk?'Mendaftar…':'Buat akun'}</button></p>`}
+  <details class="arti"><summary>QR tidak berlaku, atau kamu admin?</summary><div class="grid">${inp('f.undang','Link undangan terbaru',{w:1,m:'url'})}</div><p><button class="btn" data-a="pakaiUndangan">Pakai link ini</button></p>${masukAdmin()}</details>
+  ${R.size?'<p><button class="btn" data-a="lewati">Nanti dulu, lanjut mengisi</button></p>':''}`; }
+const masukAdmin = () => `<div class="grid">${inp('f.kunci','Kunci admin',{w:1,t:'password',x:'autocomplete="off"'})}</div><p><button class="btn" data-a="jadiAdmin">Masuk sebagai admin</button></p>`;
+const isiTtd = () => `${SET.ttd?`<img class="ttdlihat" src="${SET.ttd}" alt="Tanda tangan tersimpan">`:''}<div class="row" style="margin-top:10px"><button class="btn ${SET.ttd?'':'p'}" data-a="gambarTtd">${SET.ttd?'Ganti tanda tangan':'Buat tanda tangan'}</button><label class="btn">Pakai foto tanda tangan<input type="file" accept="image/*" id="fttd" hidden></label>${SET.ttd?'<button class="btn danger" data-a="hapusTtd">Hapus</button>':''}</div>`;
+function vProfil(){ const k=profilKurang();
+  return `<h1>Lengkapi profil dulu</h1><p class="mut">Cukup sekali. Isian ini terpasang otomatis di setiap pengukuranmu.</p>
+  <div class="grid">${inp('set.penguji','Nama lengkap')}${inp('set.jabatan','Jabatan')}${pilihPt('set.perusahaan')}${inp('set.nip','NIP/No. Reg',{i:'(opsional)'})}</div>
+  <h2>Tanda tangan</h2>${isiTtd()}<p style="margin-top:22px"><button class="btn p" data-a="mulaiPakai">Simpan dan mulai</button></p>`; }
+// satu perangkat hanya memuat data satu akun
+async function kosongkanUntuk(hp){ const lama=SET.akun?.hp; if(!lama||lama===hp||!R.size) return true;
+  const n=[...R.values()].filter(r=>r.status!=='synced').length;
+  if(!await tanya(`Perangkat ini berisi data akun ${lama}${n?`, termasuk ${n} yang belum terkirim. Yang belum terkirim akan hilang`:''}. Hapus dari perangkat ini lalu masuk dengan ${hp}?`,'Hapus dan masuk')) return false;
+  for(const r of [...R.values()]) await drop(r.id); return true; }
+const rapiHp = v => { let d=String(v||'').replace(/\D/g,''); if(d.startsWith('62')) d='0'+d.slice(2); else if(d[0]==='8') d='0'+d; return /^0\d{8,13}$/.test(d)?d:''; };
+async function kirimAkun(action,isi){ // kunci undangan dipakai untuk mendaftar/masuk, hasilnya kunci pribadi
+  const a=F.a, hp=rapiHp(a.hp); if(!hp) return toast('Nomor HP belum benar.'); if(!/^\d{6}$/.test(a.pin||'')) return toast('PIN harus 6 angka.');
+  if(!SET.daftar) return toast('Pindai QR dari admin dulu.'); if(!await kosongkanUntuk(hp)) return;
+  const warisan=!SET.akun; F.sibuk=true; draw(); let r; try{ r=await call({action,hp,pin:a.pin,...isi},SET.daftar); }catch(e){} F.sibuk=false;
+  if(!r||!r.ok){ draw(); return toast(!r?'Perlu sinyal untuk membuat akun atau masuk.':r.code==='KEY'?'QR ini sudah tidak berlaku. Minta yang terbaru ke admin.':['PERAN','ACTION'].includes(r.code)?'Aplikasi admin belum diperbarui. Hubungi admin.':r.error); }
+  Object.assign(SET,{key:r.kunci,peran:'petugas',akun:{hp,status:r.status}}); delete SET.putus; delete SET.profilBaru; pakaiProfil(action==='masuk'?r.profil:{...r.profil,ttd:SET.ttd}); if(action!=='masuk'&&SET.ttd) SET.profilBaru=Date.now();
+  await kv('set',SET); F.a=null; F.ptLain=false; netErr='';
+  if(warisan) for(const x of [...R.values()]) if(x.status==='synced'){ x.out??=keluar(x); x.status='pending'; await put(x); } // data sebelum ada akun: dikirim ulang supaya tercatat milik akun ini
+  go('home'); toast(ditahan()?'Akun dibuat. Kamu sudah bisa mengisi, data terkirim setelah disetujui admin.':'Selamat datang, '+SET.penguji+'.');
+  if(r.status==='Aktif'){ await sync(); if(action==='masuk') await tarik(); } }
+async function muatAkun(){ if(petugas()||!siap()||SET.lamaServer) return; try{ const r=await call({action:'akun'}); if(!r.ok) return; F.akun=r.akun; SET.menunggu=r.akun.filter(a=>a.status==='Menunggu').length; const e=$('#akun'); if(e) e.innerHTML=daftarAkun(); }catch(e){ const x=$('#akun'); if(x&&!F.akun) x.innerHTML='<p class="mut">Perlu sinyal untuk melihat daftar petugas.</p>'; } }
+function daftarAkun(){ if(!F.akun) return '<p class="mut">Memuat…</p>'; if(!F.akun.length) return '<p class="mut">Belum ada yang mendaftar.</p>';
+  const b=(a,v,l,c='')=>`<button class="btn ${c}" data-a="aturAkun" data-hp="${a.hp}" data-v="${v}">${l}</button>`, urut={Menunggu:0,Aktif:1,Nonaktif:2};
+  return [...F.akun].sort((x,y)=>urut[x.status]-urut[y.status]||x.nama.localeCompare(y.nama)).map(a=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(a.nama)}</b><span class="tag ${a.status==='Menunggu'?'L2':a.status==='Aktif'?'L1':''}">${{Menunggu:'Menunggu persetujuan',Aktif:'Aktif',Nonaktif:'Nonaktif'}[a.status]}</span></div>
+  <p class="mut" style="margin:4px 0 10px">${esc([a.jabatan,a.perusahaan,a.hp].filter(Boolean).join(' · '))}</p><div class="row">${a.status==='Menunggu'?b(a,'Aktif','Setujui','p')+b(a,'Nonaktif','Tolak'):a.status==='Aktif'?b(a,'pin','Reset PIN')+b(a,'Nonaktif','Nonaktifkan','danger'):b(a,'Aktif','Aktifkan')}</div></div>`).join(''); }
 async function tarik(){
   if(!siap()){ go('set'); return toast('Isi sambungan ke Google Sheet dulu.'); }
   toast('Mengambil data…');
   try{
-    const res=await call({action:'list'}); if(!res.ok) throw new Error(res.error);
+    const res=await call({action:'list'}); if(!res.ok){ await tolak(res); throw new Error(res.error); }
     const ada=new Set(res.records.map(x=>x.id)); let n=0;
     for(const s of res.records){ const l=R.get(s.id); if(l&&(l.status!=='synced'||l.updatedAt>=s.updatedAt)) continue;
       s.photos=(s.photos||[]).map(f=>({...f,data:l?.photos.find(x=>x.id===f.id)?.data})); s.status='synced'; await put(s); n++; }
-    for(const l of [...R.values()]) if(l.status==='synced'&&!ada.has(l.id)) await drop(l.id);
+    if(!petugas()) for(const l of [...R.values()]) if(l.status==='synced'&&!ada.has(l.id)) await drop(l.id);
     draw(); toast(n?n+' data baru diambil dari Sheet.':'Data sudah sama dengan Sheet.');
   }catch(e){ toast('Gagal mengambil data: '+(e.message==='Failed to fetch'?'tidak ada sambungan':e.message)); }
 }
@@ -534,7 +596,7 @@ const inp = (p,l,o={}) => { const [a,k]=akar(p), v=esc(get(a,k)); return `<label
 const seg = (p,opts,o={}) => { const [a,k]=akar(p), v=get(a,k); return `<div class="seg ${o.full?'full':''}" role="group">${opts.map(([val,l,s])=>`<button data-a="pick" data-p="${p}" data-v='${JSON.stringify(val)}' aria-pressed="${v===val}">${l}${s?`<small>${s}</small>`:''}</button>`).join('')}</div>`; };
 const opt = (p,opts) => { const v=get(C,p); return `<div class="opt">${opts.map(([val,l,s])=>`<button data-a="pick" data-p="${p}" data-v='${JSON.stringify(val)}' aria-pressed="${v===val}">${l}${s?` <small>(${s})</small>`:''}</button>`).join('')}</div>`; };
 
-const OPSI={dept:'Departemen',jabatan:'Posisi/jabatan'};
+const OPSI={dept:'Departemen',jabatan:'Posisi/jabatan',perusahaan:'Perusahaan petugas'};
 const rapiOpsi = a => { const l=new Set(); return a.map(x=>x.trim().replace(/\s+/g,' ')).filter(x=>x&&!l.has(x.toLowerCase())&&l.add(x.toLowerCase())); };
 const opsi = k => SET.opsi?.[k]||[];
 const pilihan = (k,l) => { const v=C.head[k]||'', a=opsi(k); return `<label class="f">${l}<select data-p="head.${k}" data-opsi="${k}"><option value="">Pilih…</option>${a.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('')}${v&&!a.includes(v)?`<option selected value="${esc(v)}">${esc(v)} (tidak ada di daftar)</option>`:''}${petugas()&&a.length?'':'<option value="+">+ Tambah pilihan baru…</option>'}</select></label>`; };
@@ -556,16 +618,17 @@ const infoTtd = r => bolehTtd(r)?`<h2>Tanda tangan</h2><label class="dur" style=
 function touch(){ if(!C) return; C.updatedAt=new Date().toISOString(); if(C.status!=='draft'){ C.status='draft'; C.sent=true; } clearTimeout(tS); const r=C; R.set(r.id,r); tS=setTimeout(()=>put(r).catch(simpanGagal),250); }
 const simpanGagal = () => toast('Penyimpanan perangkat penuh. Hapus data lama yang sudah terkirim.');
 function draw(){
+  const gb=gerbang(); if(gb) V=gb; else if(V==='akun') V='home'; $('#nav').hidden=!!gb||V==='profil';
   $('#nav').innerHTML=[['home','Beranda'],['rekap','Rekap & laporan'],['set','Pengaturan']].map(([v,l])=>`<button data-a="nav" data-v="${v}" aria-current="${V===v||(v==='home'&&['form','lihat'].includes(V))}">${l}</button>`).join('');
   const hr=$('#hero'); hr.hidden=V!=='home'; hr.innerHTML=V==='home'?hero():'';
-  $('#app').innerHTML=({home:vHome,form:vForm,lihat:vLihat,rekap:vRekap,set:vSet})[V](); bar();
+  $('#app').innerHTML=({home:vHome,form:vForm,lihat:vLihat,rekap:vRekap,set:vSet,akun:vAkun,profil:vProfil})[V](); bar();
   const cur=$('.steps [aria-current=true]'); if(cur) cur.parentNode.scrollLeft=cur.offsetLeft-cur.parentNode.offsetLeft-40;
   tandaiKosong();
 }
 function bar(){
   const n=pend().length, s=$('#sync');
-  s.className = netErr&&netErr!=='Belum ada sambungan'?'err':n?'wait':'';
-  s.innerHTML = sending?'Mengirim…':n?`${n} menunggu<br>${netErr?esc(netErr):navigator.onLine?'ketuk untuk kirim':'menunggu sinyal'}`:!siap()?'Belum tersambung<br>ke Google Sheet':navigator.onLine?'Semua terkirim':'Offline';
+  s.className = netErr&&!['Belum ada sambungan','Menunggu persetujuan','Masuk ke akun dulu'].includes(netErr)?'err':n?'wait':'';
+  s.innerHTML = sending?'Mengirim…':n?`${n} menunggu<br>${netErr?esc(netErr):navigator.onLine?'ketuk untuk kirim':'menunggu sinyal'}`:!siap()?'Belum tersambung<br>ke Google Sheet':SET.peran==='daftar'||SET.putus?'Belum masuk<br>ke akun':ditahan()?esc(ditahan()):navigator.onLine?'Semua terkirim':'Offline';
   const b=$('#bar'); if(V==='lihat'){ b.innerHTML=`<div class="bar"><div class="wrap"><button class="btn" data-a="nav" data-v="home" style="margin:0">← Kembali ke beranda</button><button class="btn p" data-a="ulangi">Ukur lagi</button></div></div>`; return; } if(V!=='form'){ b.innerHTML=''; return; }
   const last=step===TAHAP().length-1;
   let k;
@@ -608,6 +671,8 @@ function jenjang(t,n){ if(n==null) return ''; const b={D:[2,6.999],S:[4,7],R:[2,
 function vHome(){
   const a=[...R.values()].filter(r=>!r.deleted).sort((x,y)=>y.createdAt<x.createdAt?-1:1), q=(F.cari||'').toLowerCase();
   return `${!db?'<div class="bad">Browser ini tidak mengizinkan penyimpanan lokal (mode pratinjau/privat). Data akan hilang saat halaman ditutup.</div>':''}
+  ${petugas()&&(SET.peran==='daftar'||SET.putus)?'<div class="warn">Kamu belum masuk ke akun, jadi data belum bisa terkirim. <button class="hint" data-a="keAkun">Masuk atau buat akun</button></div>':ditahan()==='Akun dinonaktifkan admin'?'<div class="bad">Akunmu dinonaktifkan admin, jadi data tidak bisa terkirim. Data di perangkat ini tetap ada.</div>':ditahan()?'<div class="warn">Akunmu menunggu persetujuan admin. Kamu sudah bisa mengisi, data terkirim otomatis setelah disetujui.</div>':''}
+  ${!petugas()&&SET.menunggu?`<div class="warn"><b>${SET.menunggu} pendaftar menunggu persetujuanmu.</b> <button class="hint" data-a="keAkunAdmin">Lihat</button></div>`:''}
   <h2 style="margin-top:8px">Mulai pengukuran</h2>
   <div class="start"><button data-a="new" data-v="D">${ikon('D')}<span><b>Daftar periksa baru</b><span class="mut">SNI 9011 Lampiran D: potensi bahaya per pekerjaan, 43 butir</span></span></button>
   <button data-a="new" data-v="S">${ikon('S')}<span><b>Survei keluhan baru</b><span class="mut">SNI 9011 Lampiran B: keluhan GOTRAK per pekerja, 12 bagian tubuh</span></span></button>
@@ -726,14 +791,14 @@ function vLihat(){
   ${r.ttd?`<h2>Tanda tangan</h2><img class="ttdlihat" src="${r.ttd}" alt="Tanda tangan"><p class="mut">${esc(h.penguji)}, ${new Date(r.ttdAt).toLocaleString('id-ID',{dateStyle:'medium',timeStyle:'short'})}</p>`:bolehTtd(r)?'<h2>Tanda tangan</h2><p><button class="btn" data-a="ttdkan">Tanda tangani data ini</button></p>':''}
   ${r.photos.length?`<h2>Foto</h2><div class="ph">${r.photos.map(f=>f.data?`<img src="${f.data}" alt="Foto pengamatan">`:`<a href="${esc(f.url)}" target="_blank" rel="noopener">Foto di Drive</a>`).join('')}</div>`:''}`;
 }
-const final = t => [...R.values()].filter(r=>r.type===t&&!r.deleted&&r.status!=='draft'&&(!F.dari||r.head.tanggal>=F.dari)&&(!F.sampai||r.head.tanggal<=F.sampai)&&(!F.dept||r.head.dept===F.dept));
+const final = t => [...R.values()].filter(r=>r.type===t&&!r.deleted&&r.status!=='draft'&&(!F.dari||r.head.tanggal>=F.dari)&&(!F.sampai||r.head.tanggal<=F.sampai)&&(!F.dept||r.head.dept===F.dept)&&(!F.pt||r.head.perusahaan===F.pt));
 function prev(s){ return BAGIAN.map(([k,nm])=>{const n=s.filter(r=>r.sakit&&adaKeluhan(r.parts[k])).length,t=s.filter(r=>r.sakit&&r.parts[k]&&r.parts[k].f*r.parts[k].s>=8).length;return {k,nm,n,t,p:s.length?n/s.length*100:0};}).sort((a,b)=>b.p-a.p||b.t-a.t); }
 const warnaP = v => { const m=Object.fromEntries(v.map(x=>[x.k,x])); return k=>m[k].p>30?WARNA[3]:m[k].p>0?WARNA[2]:'#d5dbde'; };
 function vRekap(){
-  const d=final('D').sort((a,b)=>calcD(b).total-calcD(a).total), s=final('S'), v=prev(s), dept=[...new Set([...R.values()].map(r=>r.head.dept).filter(Boolean))].sort();
+  const d=final('D').sort((a,b)=>calcD(b).total-calcD(a).total), s=final('S'), v=prev(s), dept=[...new Set([...R.values()].map(r=>r.head.dept).filter(Boolean))].sort(), pt=[...new Set([...R.values()].map(r=>r.head.perusahaan).filter(Boolean))].sort();
   return `<h1>Rekap & laporan</h1><p class="mut">Hanya data yang sudah diselesaikan. Kalau pengukuran dilakukan di beberapa HP, ambil dulu data dari Sheet.</p>
-  <div class="grid k">${inp('f.dari','Dari tanggal',{t:'date',x:'data-r'})}${inp('f.sampai','Sampai tanggal',{t:'date',x:'data-r'})}<label class="f">Departemen<select data-p="f.dept" data-r><option value="">Semua</option>${dept.map(x=>`<option ${F.dept===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label></div>
-  ${petugas()?'<p class="mut">Rekap ini berisi data dari perangkat ini saja.</p>':'<p><button class="btn" data-a="tarik">Ambil data dari Sheet</button></p>'}
+  <div class="grid k">${inp('f.dari','Dari tanggal',{t:'date',x:'data-r'})}${inp('f.sampai','Sampai tanggal',{t:'date',x:'data-r'})}<label class="f">Departemen<select data-p="f.dept" data-r><option value="">Semua</option>${dept.map(x=>`<option ${F.dept===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>${pt.length>1||F.pt?`<label class="f">Perusahaan<select data-p="f.pt" data-r><option value="">Semua</option>${pt.map(x=>`<option ${F.pt===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`:''}</div>
+  ${petugas()?'<p class="mut">Rekap ini hanya berisi datamu sendiri.</p>':''}<p><button class="btn" data-a="tarik">${petugas()?'Ambil lagi data saya dari Sheet':'Ambil data dari Sheet'}</button></p>
   <h2>Survei keluhan: ${s.length} pekerja</h2>
   ${s.length?`<p>${s.filter(r=>calcS(r).lv===3).length} pekerja punya keluhan berisiko tinggi (skor 8 ke atas).</p><div class="bodymap"><div>${tubuh(warnaP(v))}</div><div><table class="t"><tr><th>Bagian tubuh</th><th class="n">Keluhan</th><th class="n">Prevalensi</th><th class="n">Risiko tinggi</th></tr>${v.map(x=>`<tr><td>${x.nm}</td><td class="n">${x.n}</td><td class="n">${x.p>30?`<span class="tag L3">${fmt(Math.round(x.p*10)/10)}%</span>`:fmt(Math.round(x.p*10)/10)+'%'}</td><td class="n">${x.t}</td></tr>`).join('')}</table><p class="mut">Merah: prevalensi di atas 30%, pekerjaannya diprioritaskan untuk diamati (SNI: lebih dari 30–40%).</p></div></div><p><button class="btn p" data-a="cetakP">Cetak rekap survei</button></p>`:'<p class="mut">Belum ada survei pada filter ini.</p>'}
   ${rekapP()}
@@ -745,15 +810,17 @@ function vRekap(){
 }
 function vSet(){
   const form=`<div class="grid">${GAS?'':inp('set.url','URL web app Apps Script, atau link undangan',{w:1,ph:'https://script.google.com/macros/s/…/exec',m:'url'})}${inp('set.key','Kunci akses',{w:1,i:'(kosongkan kalau memakai link undangan)',ph:'GTK-…',x:'autocomplete="off" autocapitalize="characters"'})}</div><p><button class="btn p" data-a="tes">${GAS?'Tes sambungan':'Sambungkan'}</button></p>`;
-  const kunciP=`${SET.putus?`<div class="warn">Undangan kamu sudah tidak berlaku, jadi data belum bisa terkirim. Data tetap aman di perangkat ini. Minta link baru ke admin, lalu tempel di sini.</div><div class="grid">${inp('f.undang','Link undangan baru',{w:1,m:'url'})}</div><p><button class="btn p" data-a="pakaiUndangan">Pakai link ini</button></p>`:'<p class="mut">Sambungan diatur admin dan tidak bisa diubah dari perangkat ini.</p>'}
-  <details class="arti"><summary>Masuk sebagai admin</summary><div class="grid">${inp('f.kunci','Kunci admin',{w:1,t:'password',x:'autocomplete="off"'})}</div><p><button class="btn" data-a="jadiAdmin">Masuk</button></p></details>`;
-  return `<h1>Pengaturan</h1><h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.${petugas()?' Data kamu terkirim ke Sheet admin.':''}</p>${SET.lamaServer?'<div class="warn">Undangan dan daftar pilihan terpusat butuh Kode.gs versi baru di Apps Script.</div>':''}${petugas()?kunciP:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}
+  const akunP=`<h2>Akun saya</h2><p><b>${esc(SET.penguji)}</b><br><span class="mut">${esc(SET.akun?.hp)} · ${ditahan()||'Aktif'}</span></p>
+  <details class="arti"><summary>Ganti PIN</summary><div class="grid">${PIN('f.pinLama','PIN sekarang','current-password')}${PIN('f.pinBaru','PIN baru, 6 angka','new-password')}</div><p><button class="btn" data-a="gantiPin">Simpan PIN baru</button></p></details>
+  <details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details><p><button class="btn danger" data-a="keluarAkun">Keluar dari akun</button></p>`;
+  return `<h1>Pengaturan</h1>${SET.akun?akunP:`<h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.</p>${SET.lamaServer?'<div class="warn">Akun petugas butuh Kode.gs versi baru di Apps Script.</div>':''}${petugas()?`<details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details>`:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}`}
+  ${!petugas()&&siap()&&!SET.lamaServer?`<h2 id="petugas" style="scroll-margin-top:76px">Petugas</h2><div id="akun">${daftarAkun()}</div>`:''}
   ${vUndang()}
   ${GAS?'<div class="warn">Halaman ini versi Apps Script: harus dibuka saat ada sinyal. Setelah terbuka, pengisian tetap jalan tanpa sinyal selama halaman tidak ditutup atau dimuat ulang.</div>':''}
-  <h2>Kop dan data tetap</h2><div class="grid">${inp('set.perusahaan','Perusahaan')}${inp('set.alamat','Alamat/jobsite')}${inp('set.penguji','Nama penguji')}${inp('set.nip','NIP/No. Reg')}</div>
+  <h2>${SET.akun?'Profil':'Kop dan data tetap'}</h2><div class="grid">${SET.akun?pilihPt('set.perusahaan')+inp('set.jabatan','Jabatan'):inp('set.perusahaan','Perusahaan')}${inp('set.alamat','Alamat/jobsite')}${inp('set.penguji','Nama penguji')}${inp('set.nip','NIP/No. Reg')}</div>
   <h2>Pilihan di formulir</h2><p class="mut">${petugas()?'Daftar ini diatur admin dan diperbarui otomatis.':'Tulis satu pilihan per baris. Tambah, ganti, atau hapus langsung di sini; tersimpan otomatis dan dipakai semua perangkat yang tersambung. Data yang sudah ada tidak berubah.'}</p><div class="grid">${Object.entries(OPSI).map(([k,l])=>`<label class="f">${l}<textarea data-daftar="${k}" rows="8" ${petugas()?'readonly':''}>${esc(opsi(k).join('\n'))}</textarea></label>`).join('')}</div>
   <h2>Tanda tangan</h2><p class="mut">Terpasang otomatis di data yang kamu selesaikan, selama nama penguji di data sama dengan Nama penguji di atas.</p>
-  ${SET.ttd?`<img class="ttdlihat" src="${SET.ttd}" alt="Tanda tangan tersimpan">`:''}<div class="row" style="margin-top:10px"><button class="btn ${SET.ttd?'':'p'}" data-a="gambarTtd">${SET.ttd?'Ganti tanda tangan':'Buat tanda tangan'}</button><label class="btn">Pakai foto tanda tangan<input type="file" accept="image/*" id="fttd" hidden></label>${SET.ttd?'<button class="btn danger" data-a="hapusTtd">Hapus</button>':''}</div>
+  ${isiTtd()}
   <h2>Logo kop laporan</h2><div class="row">${SET.logo?`<img src="${SET.logo}" alt="Logo" style="height:48px"><button class="btn" data-a="hlogo">Hapus logo</button>`:'<label class="btn">Pilih logo<input type="file" accept="image/*" id="logo" hidden></label>'}</div>
   ${GAS?'':`<h2>Deteksi postur dari foto</h2><p class="mut">${poseSiap?'Model sudah tersimpan. Deteksi bisa dipakai tanpa sinyal.':'Model (sekitar 16 MB) belum tersimpan. Buka aplikasi sekali saat ada sinyal bagus.'}</p>`}
   <h2>Aturan perhitungan yang dipakai</h2><ul class="mut"><li>Paparan ≤ 25%, > 25–50%, dan > 50% jam kerja.</li><li>Shift lebih dari 8 jam: +0,5 per jam kelebihan pada tiap potensi bahaya yang ada, kecuali faktor ritme kerja (no. 14 dan 32). Kelebihan yang tidak genap satu jam dihitung sebanding.</li><li>Total = tubuh atas + punggung & bawah + pengangkatan manual (Lampiran E).</li><li>Nilai pecahan di antara 2 dan 7 masuk "perlu pengamatan lebih lanjut".</li><li>Prevalensi = pekerja dengan keluhan minimal "terkadang" dan "tidak nyaman" dibagi semua yang disurvei.</li><li>RULA, REBA, dan ROSA memakai tabel skor aslinya. Pada RULA, satu nilai otot dan beban dipakai untuk kelompok A dan B. Badan atau leher yang condong sampai 5° dari foto dianggap tegak.</li></ul>`;
@@ -763,7 +830,24 @@ function vSet(){
    5. AKSI
    ===================================================================== */
 const A = {
-  nav:b=>go(b.dataset.v), sync:()=>sync(true), tarik,
+  nav:b=>{ go(b.dataset.v); if(V==='set') muatAkun(); },
+  modeAkun:b=>{ F.mode=b.dataset.v; draw(); }, lewati:()=>{ F.lewati=true; go('home'); }, keAkun:()=>{ F.lewati=false; go('akun'); },
+  keAkunAdmin:()=>{ go('set'); $('#petugas')?.scrollIntoView(); muatAkun(); },
+  masukAkun:()=>kirimAkun('masuk'),
+  buatAkun:()=>{ const a=F.a, k=[['nama','Nama'],['jabatan','Jabatan'],['perusahaan','Perusahaan']].find(x=>!(a[x[0]]||'').trim()); if(k) return toast(k[1]+' belum diisi.'); if(a.pin!==a.pin2) return toast('Kedua PIN belum sama.'); return kirimAkun('akunBaru',{profil:{nama:a.nama,jabatan:a.jabatan,perusahaan:a.perusahaan,nip:a.nip||''}}); },
+  mulaiPakai:()=>{ const k=profilKurang(); if(k.length) return toast('Lengkapi dulu: '+k.join(', ')+'.'); ubahProfil(); go('home'); },
+  gantiPin:async()=>{ let r; try{ r=await call({action:'gantiPin',pin:F.pinLama||'',baru:F.pinBaru||''}); }catch(e){} if(!r) return toast('Perlu sinyal untuk mengganti PIN.'); if(!r.ok) return toast(r.error); F.pinLama=F.pinBaru=''; draw(); toast('PIN diganti. Perangkat lain perlu masuk lagi.'); },
+  keluarAkun:async()=>{ const n=[...R.values()].filter(r=>r.status!=='synced').length;
+    if(!await tanya(n?`Masih ada ${n} data atau draf yang belum terkirim. Kalau keluar sekarang, semuanya hilang dari perangkat ini dan tidak bisa dikembalikan.`:'Keluar dari akun ini? Data yang sudah terkirim bisa diambil lagi saat masuk.','Keluar')) return;
+    clearTimeout(tS); clearTimeout(tP); call({action:'keluar'}).catch(()=>{}); for(const r of [...R.values()]) await drop(r.id);
+    SET={url:SET.url,key:SET.daftar,daftar:SET.daftar,peran:'daftar',induk:SET.induk,alamat:SET.alamat,opsi:SET.opsi,perusahaan:''}; LAP={}; await kv('set',SET); await kv('lap',LAP); F={mode:'masuk'}; netErr=''; go('akun'); },
+  aturAkun:async b=>{ const {hp,v}=b.dataset, a=F.akun.find(x=>x.hp===hp); 
+    if(v==='pin'&&!await tanya(`Reset PIN ${a.nama}? PIN lamanya tidak berlaku dan semua perangkatnya harus masuk lagi.`,'Reset')) return;
+    if(v==='Nonaktif'&&!await tanya(a.status==='Menunggu'?`Tolak pendaftaran ${a.nama}?`:`Nonaktifkan ${a.nama}? Dia tidak bisa mengirim data lagi. Data yang sudah masuk tetap ada.`,a.status==='Menunggu'?'Tolak':'Nonaktifkan')) return;
+    b.disabled=true; let r; try{ r=await call(v==='pin'?{action:'akunPin',hp}:{action:'akunStatus',hp,status:v}); }catch(e){} b.disabled=false;
+    if(!r) return toast('Perlu sinyal untuk mengatur akun.'); if(!r.ok) return toast(r.error);
+    if(v==='pin') await tanya(`PIN sementara ${a.nama}: ${r.pin}. Sampaikan langsung ke orangnya, lalu minta dia menggantinya di Pengaturan. PIN ini tidak ditampilkan lagi.`,'Sudah dicatat');
+    else toast(v==='Aktif'?a.nama+' disetujui.':a.nama+' tidak bisa mengirim data.'); await muatAkun(); }, sync:()=>sync(true), tarik,
   new:b=>{ go('form',baru(b.dataset.v)); },
   open:b=>{ const r=R.get(b.dataset.id); go(r.status==='draft'?'form':'lihat',r); },
   step:b=>{ step=+b.dataset.v; draw(); scrollTo(0,0); }, next:()=>{ const m=kurang(C).filter(x=>x[0]===step); if(m.length) return tahan(m); cek=false; $('#toast').hidden=true; step++; draw(); scrollTo(0,0); },
@@ -793,16 +877,16 @@ const A = {
     clearTimeout(tS); if(!kirim) await drop(r.id); else { r.out??=keluar(r); r.deleted=true; r.status='pending'; r.updatedAt=new Date().toISOString(); await put(r); }
     go('home'); daftarSync(); sync(); },
   undang:()=>mintaUndangan(false),
-  gantiUndangan:async()=>{ if(await tanya('Batalkan semua undangan yang sudah dibagikan? Petugas yang memakainya tidak bisa mengirim data sampai membuka link baru. Data yang belum terkirim tetap aman di HP mereka.','Batalkan')) mintaUndangan(true); },
+  gantiUndangan:async()=>{ if(await tanya('Ganti QR? QR dan link lama tidak bisa dipakai lagi untuk mendaftar atau masuk. Petugas yang sedang masuk tidak terganggu.','Ganti')) mintaUndangan(true); },
   salinUndangan:async()=>{ try{ await navigator.clipboard.writeText(undangan); toast('Link disalin.'); }catch(e){ await tulisSalin(undangan); } },
   pakaiUndangan:async()=>{ const l=F.undang||''; if(!l.includes(UNDANG)) return toast('Tempel link undangan yang lengkap dari admin.'); F.undang=''; await gabung(l); },
   jadiAdmin:async()=>{ const key=(F.kunci||'').trim(); if(!key) return toast('Isi dulu kunci admin.'); const lama=SET.key; let r; SET.key=key;
     try{ r=await call({action:'ping'}); }catch(e){} SET.key=lama;
     if(!r) return toast('Perlu sinyal untuk memeriksa kunci.'); if(!r.ok||r.peran!=='admin') return toast('Kunci admin salah.');
-    SET.key=key; F.kunci=''; await selaras(r); toast('Sekarang tersambung sebagai admin.'); netErr=''; draw(); sync(); },
+    SET.key=key; F.kunci=''; F.a=null; delete SET.akun; delete SET.putus; delete SET.profilBaru; await selaras(r); V='set'; muatAkun(); toast('Sekarang tersambung sebagai admin.'); netErr=''; draw(); sync(); },
   tes:async()=>{ if((SET.url||'').includes(UNDANG)){ const l=SET.url; SET.url=''; SET.key=''; return gabung(l); } SET.url=(SET.url||'').trim(); SET.key=(SET.key||'').trim(); await kv('set',SET); if(!siap()) return toast('Lengkapi dulu URL dan kunci akses.');
     if(!GAS&&!/^https:\/\/script\.google\.com\/.+\/exec$/.test(SET.url)) return toast('URL harus diawali https://script.google.com dan diakhiri /exec.');
-    toast('Mengetes…'); try{ const r=await call({action:'ping'}); if(!r.ok) return toast(r.error); await selaras(r); toast('Tersambung.'); netErr=''; draw(); sync(); }catch(e){ toast('Tidak tersambung. Cek sinyal, URL, dan akses web app harus "Anyone".'); } },
+    toast('Mengetes…'); try{ const r=await call({action:'ping'}); if(!r.ok) return toast(r.error); await selaras(r); toast('Tersambung.'); netErr=''; draw(); sync(); muatAkun(); }catch(e){ toast('Tidak tersambung. Cek sinyal, URL, dan akses web app harus "Anyone".'); } },
   draf:async()=>{ if((LAP.analisis||LAP.simpul||LAP.syarat)&&!await tanya('Ganti analisis, kesimpulan, dan persyaratan yang sudah ditulis?','Ganti')) return;
     const d=final('D').map(r=>({r,c:calcD(r)})).sort((a,b)=>b.c.total-a.c.total), n=l=>d.filter(x=>x.c.lv===l).length, hit={}, g=[...new Set(d.filter(x=>x.c.lv>1).flatMap(x=>x.c.flag.map(f=>f.g)))];
     d.forEach(x=>x.c.flag.forEach(f=>{const k=f.n==='33'?'Berat beban pada pengangkatan manual':f.t;hit[k]=(hit[k]||0)+1;}));
@@ -817,7 +901,7 @@ document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(
 document.addEventListener('input',e=>{
   const t=e.target, p=t.dataset.p; if(t.dataset.daftar){ (SET.opsi??={})[t.dataset.daftar]=rapiOpsi(t.value.split('\n')); ubahOpsi(); return; } if(!p) return; if(t.dataset.opsi&&t.value==='+') return tambahOpsi(t.dataset.opsi);
   const [o,k]=akar(p); put2(o,k,t.value);
-  if(o===SET) kv('set',SET); else if(o===LAP) kv('lap',LAP);
+  if(o===SET){ kv('set',SET); if(['penguji','jabatan','perusahaan','nip'].includes(k)) ubahProfil(); } else if(o===LAP) kv('lap',LAP);
   else if(o===F){ if(k==='cari') $('#daftar').innerHTML=daftar([...R.values()].filter(r=>!r.deleted).sort((x,y)=>y.createdAt<x.createdAt?-1:1),t.value.toLowerCase()); }
   else { touch(); const sk=t.dataset.seg; if(sk){ delete C.v[sk]; const sg=segs(C.type).find(x=>x.k===sk), i=pilih(C,sg); sg.c.forEach((_,n)=>$(`#o_${sk}_${n}`).setAttribute('aria-pressed',i===n)); $('#sp_'+sk).textContent=calcP(C).s[sk]??'–'; }
     const n=t.dataset.n; if(n){ const it=C.items[n], kk=kategori(it,C.head); if(num(it.dur)!=null) delete it.k; $('#p'+n).innerHTML=pinfo(n); $('#s'+n).textContent=fmt(calcD(C).sc[n]); PCT.forEach((_,i)=>$(`#k${n}_${i}`).setAttribute('aria-pressed',kk===i)); }
@@ -829,6 +913,7 @@ document.addEventListener('change',async e=>{
   if(t.id==='fttd'){ if(t.files[0]) try{ const i=new Image(), u=URL.createObjectURL(t.files[0]); i.src=u; await i.decode(); const k=Math.min(1,1000/Math.max(i.naturalWidth,i.naturalHeight)), c=document.createElement('canvas'); c.width=Math.round(i.naturalWidth*k); c.height=Math.round(i.naturalHeight*k); c.getContext('2d').drawImage(i,0,0,c.width,c.height); URL.revokeObjectURL(u); await simpanTtd(c,true); }catch(x){ toast('File tidak bisa dibaca sebagai gambar.'); } }
   else if('pose' in t.dataset){ if(t.files[0]) try{ await fotoPose(await kecil(t.files[0],1000)); }catch(x){ sibuk=false; toast('File tidak bisa dibaca sebagai gambar.'); } }
   else if(t.dataset.c){ put2(C,t.dataset.c,'balik' in t.dataset?!t.checked:t.checked); touch(); draw(); }
+  else if(t.dataset.pt){ const [o,k]=akar(t.dataset.pt); F.ptLain=t.value==='+'; put2(o,k,F.ptLain?'':t.value); if(o===SET){ kv('set',SET); ubahProfil(); } draw(); }
   else if('r' in t.dataset) draw();
   else if(t.id==='foto'||t.id==='logo'){ const logo=t.id==='logo';
     for(const f of [...t.files].slice(0,logo?1:4-C.photos.length)) try{ const d=await kecil(f,logo?400:1000,logo); if(logo){ SET.logo=d; kv('set',SET); } else C.photos.push({id:Math.random().toString(36).slice(2,8),data:d}); }catch(x){ toast('File '+f.name+' tidak bisa dibaca sebagai gambar.'); }
@@ -877,7 +962,7 @@ function pS(r){
 function pE(){
   const d=final('D').sort((a,b)=>calcD(b).total-calcD(a).total), t=d.map(r=>r.head.tanggal).sort(), h=d[0].head;
   const a=(l,v)=>`<tr><td style="width:42%;font-weight:400">${l}</td><td style="width:58%">: ${esc(v||'–')}</td></tr>`;
-  return kop('Lampiran E')+`<h1>Formulir hasil pengukuran</h1><h2>1. Data umum</h2><table class="id">${a('Perusahaan',SET.perusahaan||h.perusahaan)}${a('Alamat',SET.alamat)}${a('Pengurus/penanggung jawab (jabatan)',LAP.pengurus)}${a('No. dokumen pengujian sebelumnya',LAP.dok)}${a('No. SKP PJK3/bidang',LAP.pjk3)}${a('No. SKP/SK Ahli K3 Lingkungan Kerja/Penguji K3',LAP.skp)}</table>
+  return kop('Lampiran E')+`<h1>Formulir hasil pengukuran</h1><h2>1. Data umum</h2><table class="id">${a('Perusahaan',F.pt||SET.perusahaan||h.perusahaan)}${a('Alamat',SET.alamat)}${a('Pengurus/penanggung jawab (jabatan)',LAP.pengurus)}${a('No. dokumen pengujian sebelumnya',LAP.dok)}${a('No. SKP PJK3/bidang',LAP.pjk3)}${a('No. SKP/SK Ahli K3 Lingkungan Kerja/Penguji K3',LAP.skp)}</table>
   <h2>2. Pengukuran ergonomi</h2><table class="id">${a('Tanggal pengukuran',t[0]===t[t.length-1]?tgl(t[0]):tgl(t[0])+' s.d. '+tgl(t[t.length-1]))}${a('Jumlah departemen',new Set(d.map(r=>r.head.dept)).size)}${a('Jumlah pekerjaan',d.length)}</table>
   <h2>3. Hasil pengukuran ergonomi</h2><table class="g"><thead><tr><th rowspan="2">No.</th><th rowspan="2">Departemen/ bagian</th><th rowspan="2">Jenis pekerjaan</th><th colspan="3">Hasil penilaian potensi bahaya</th><th rowspan="2">Total</th><th rowspan="2">Interpretasi</th><th rowspan="2">Pengendalian yang sudah ada</th></tr><tr><th>Atas</th><th>Punggung & bawah</th><th>Angkat manual</th></tr></thead>${d.map((r,i)=>{const c=calcD(r);return `<tr><td class="c">${i+1}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}</td><td class="c">${fmt(c.atas)}</td><td class="c">${fmt(c.bawah)}</td><td class="c">${fmt(c.lift)}</td><td class="c"><b>${fmt(c.total)}</b></td><td style="background:${WSHEET[c.lv]}">${c.ket}</td><td>${esc(r.head.kontrol)||'–'}</td></tr>`;}).join('')}</table>
   <h2>4. Analisis</h2><div class="txt">${esc(LAP.analisis)||'–'}</div><h2>5. Kesimpulan</h2><div class="txt">${esc(LAP.simpul)||'–'}</div><h2>6. Persyaratan (pengendalian) yang harus segera dipenuhi</h2><div class="txt">${esc(LAP.syarat)||'–'}</div>
@@ -885,7 +970,7 @@ function pE(){
 }
 function pP(){
   const s=final('S'),v=prev(s),t=s.map(r=>r.head.tanggal).sort();
-  return kop('Rekap Lampiran B')+'<h1>Rekap survei keluhan GOTRAK</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],['Departemen',F.dept||'Semua'],['Jumlah pekerja disurvei',s.length],['Pekerja risiko tinggi',s.filter(r=>calcS(r).lv===3).length+' orang']])
+  return kop('Rekap Lampiran B')+'<h1>Rekap survei keluhan GOTRAK</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],...(F.pt?[['Perusahaan',F.pt]]:[]),['Departemen',F.dept||'Semua'],['Jumlah pekerja disurvei',s.length],['Pekerja risiko tinggi',s.filter(r=>calcS(r).lv===3).length+' orang']])
   +`<h2>Prevalensi per bagian tubuh</h2><div class="side">${tubuh(warnaP(v))}<table class="g"><tr><th>Bagian tubuh</th><th>Pekerja dengan keluhan</th><th>Prevalensi</th><th>Risiko tinggi (≥ 8)</th></tr>${v.map(x=>`<tr><td>${x.nm}</td><td class="c">${x.n}</td><td class="c" ${x.p>30?`style="background:${WSHEET[3]}"`:''}><b>${fmt(Math.round(x.p*10)/10)}%</b></td><td class="c">${x.t}</td></tr>`).join('')}</table></div>
   <p class="foot">Merah: prevalensi di atas 30%, diprioritaskan untuk pengamatan dengan daftar periksa.</p>
   <h2>Pekerja dengan keluhan berisiko tinggi</h2><table class="g"><tr><th>Nama</th><th>Jabatan</th><th>Departemen</th><th>Bagian tubuh</th><th>Skor</th></tr>${s.filter(r=>calcS(r).lv===3).sort((a,b)=>calcS(b).max-calcS(a).max).map(r=>{const c=calcS(r);return `<tr><td>${esc(r.head.nama)||'–'}</td><td>${esc(r.head.jabatan)}</td><td>${esc(r.head.dept)||'–'}</td><td>${c.tinggi.join(', ')}</td><td class="c"><b>${c.max}</b></td></tr>`;}).join('')||'<tr><td colspan="5" class="c">Tidak ada</td></tr>'}</table>`+ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd);
@@ -1097,7 +1182,7 @@ function pPostur(r){
 }
 const semuaP=()=>['R','E','O'].flatMap(final).sort((a,b)=>calcP(b).lv-calcP(a).lv||b.head.tanggal.localeCompare(a.head.tanggal));
 function rekapP(){ const p=semuaP(); return `<h2>Penilaian postur: ${p.length} data</h2>${p.length?`<div class="scroll"><table class="t"><tr><th>Metode</th><th>Departemen</th><th>Pekerjaan</th><th class="n">Skor</th><th>Hasil</th></tr>${p.map(r=>{const c=calcP(r);return `<tr><td>${METODE[r.type].nm}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}${r.head.tugas[0]?.t?'<br><span class="mut">'+esc(r.head.tugas[0].t)+'</span>':''}</td><td class="n"><span class="tag L${c.lv}">${c.total}</span></td><td>${c.pendek}</td></tr>`;}).join('')}</table></div><p><button class="btn p" data-a="cetakN">Cetak rekap postur</button></p>`:'<p class="mut">Belum ada RULA, REBA, atau ROSA pada filter ini.</p>'}`; }
-function pN(){ const p=semuaP(),t=p.map(r=>r.head.tanggal).sort(); return kop('Rekap').replace('SNI 9011:2021','RULA, REBA, ROSA')+'<h1>Rekap penilaian postur kerja</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],['Departemen',F.dept||'Semua'],['Jumlah penilaian',p.length],['Risiko tinggi',p.filter(r=>calcP(r).lv===3).length]])+`<br><table class="g"><thead><tr><th>No.</th><th>Metode</th><th>Tanggal</th><th>Departemen</th><th>Pekerjaan / postur</th><th>Skor</th><th>Interpretasi</th></tr></thead>${p.map((r,i)=>{const c=calcP(r);return `<tr><td class="c">${i+1}</td><td class="c">${METODE[r.type].nm}</td><td class="c">${tgl(r.head.tanggal)}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}${r.head.tugas[0]?.t?': '+esc(r.head.tugas[0].t):''}</td><td class="c"><b>${c.total}</b></td><td style="background:${WSHEET[c.lv]}">${c.ket}</td></tr>`;}).join('')}</table>`+ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd); }
+function pN(){ const p=semuaP(),t=p.map(r=>r.head.tanggal).sort(); return kop('Rekap').replace('SNI 9011:2021','RULA, REBA, ROSA')+'<h1>Rekap penilaian postur kerja</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],...(F.pt?[['Perusahaan',F.pt]]:[]),['Departemen',F.dept||'Semua'],['Jumlah penilaian',p.length],['Risiko tinggi',p.filter(r=>calcP(r).lv===3).length]])+`<br><table class="g"><thead><tr><th>No.</th><th>Metode</th><th>Tanggal</th><th>Departemen</th><th>Pekerjaan / postur</th><th>Skor</th><th>Interpretasi</th></tr></thead>${p.map((r,i)=>{const c=calcP(r);return `<tr><td class="c">${i+1}</td><td class="c">${METODE[r.type].nm}</td><td class="c">${tgl(r.head.tanggal)}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}${r.head.tugas[0]?.t?': '+esc(r.head.tugas[0].t):''}</td><td class="c"><b>${c.total}</b></td><td style="background:${WSHEET[c.lv]}">${c.ket}</td></tr>`;}).join('')}</table>`+ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd); }
 Object.assign(A,{
   pos:b=>{ delete C.ang[b.dataset.k]; C.v[b.dataset.k]=+b.dataset.v; touch(); draw(); },
   arah:()=>{ C.pose.dir*=-1; if(C.pose.pakai) terapkan(C); touch(); draw(); },
@@ -1122,11 +1207,11 @@ function rapikan(c,foto){
   if(x1-x0<20||y1-y0<8) return null;
   for(let W=Math.min(360,x1-x0+1);W>90;W=Math.round(W*.8)){ const k=Math.min(W/(x1-x0+1),160/(y1-y0+1),1), o=document.createElement('canvas'); o.width=Math.max(1,Math.round((x1-x0+1)*k)); o.height=Math.max(1,Math.round((y1-y0+1)*k)); const q=o.getContext('2d'); q.imageSmoothingQuality='high'; q.drawImage(c,x0,y0,x1-x0+1,y1-y0+1,0,0,o.width,o.height); const u=o.toDataURL('image/png'); if(u.length<20000) return u; }
   return null; }
-async function simpanTtd(c,foto){ const u=rapikan(c,foto); if(!u) return toast(foto?'Tanda tangan tidak terbaca. Pakai tinta gelap di kertas putih polos.':'Kotaknya masih kosong.'); SET.ttd=u; await kv('set',SET); if($('#pad').open) $('#pad').close(); draw(); toast('Tanda tangan tersimpan di perangkat ini.'); }
+async function simpanTtd(c,foto){ const u=rapikan(c,foto); if(!u) return toast(foto?'Tanda tangan tidak terbaca. Pakai tinta gelap di kertas putih polos.':'Kotaknya masih kosong.'); SET.ttd=u; await kv('set',SET); ubahProfil(); if($('#pad').open) $('#pad').close(); draw(); toast('Tanda tangan tersimpan di perangkat ini.'); }
 Object.assign(A,{
   gambarTtd:()=>{ if(!(SET.penguji||'').trim()) return toast('Isi Nama penguji dulu, karena tanda tangan dikaitkan ke nama itu.'); $('#pad').showModal(); kosongkan(); },
   ulangTtd:kosongkan, tutupTtd:()=>$('#pad').close(), simpanTtd:()=>adaTinta?simpanTtd($('#cv')):toast('Kotaknya masih kosong.'),
-  hapusTtd:async()=>{ if(!await tanya('Hapus tanda tangan dari perangkat ini? Data yang sudah ditandatangani tidak berubah.','Hapus')) return; delete SET.ttd; await kv('set',SET); draw(); },
+  hapusTtd:async()=>{ if(!await tanya('Hapus tanda tangan dari perangkat ini? Data yang sudah ditandatangani tidak berubah.','Hapus')) return; delete SET.ttd; await kv('set',SET); ubahProfil(); draw(); },
   ttdkan:async()=>{ const r=C; delete r.tanpaTtd; r.updatedAt=new Date().toISOString(); pasangTtd(r); r.out=keluar(r); r.status='pending'; await put(r); draw(); toast('Ditandatangani.'); daftarSync(); await sync(); if(V==='lihat'&&C===r) draw(); }
 });
 { const c=$('#cv'), q=e=>{ const b=c.getBoundingClientRect(); return [(e.clientX-b.left)*c.width/b.width,(e.clientY-b.top)*c.height/b.height]; }, g=c.getContext('2d');
@@ -1143,14 +1228,14 @@ const lepas=e=>{ if(kt){ const k=kotakan(e); kt=null; if(k[2]<.08||k[3]<.08) ret
 document.addEventListener('pointerup',lepas); document.addEventListener('pointercancel',lepas);
 // unduh model pose sekali supaya deteksi jalan tanpa sinyal
 async function siapkanPose(){ if(GAS||!('caches' in window)) return; try{ const c=await caches.open('pose-1'), f=[...POSE_FILES,...(simd()?['pose_solution_simd_wasm_bin.js','pose_solution_simd_wasm_bin.wasm']:['pose_solution_wasm_bin.js','pose_solution_wasm_bin.wasm'])].map(x=>new URL(POSE_DIR+x,location.href).href);
-  for(const u of f) if(!await c.match(u)){ const q=await fetch(u); if(!q.ok) throw 0; await c.put(u,q); } poseSiap=true; }catch(e){ poseSiap=false; } if(V==='set') draw(); }
+  for(const u of f) if(!await c.match(u)){ const q=await fetch(u); if(!q.ok) throw 0; await c.put(u,q); } poseSiap=true; }catch(e){ poseSiap=false; } if(V==='set'&&!document.activeElement.matches('input,textarea,select')) draw(); }
 
 /* =====================================================================
    8. MULAI
    ===================================================================== */
 (async()=>{
   await openDB(); await load();
-  if(!SET.opsi) SET.opsi=Object.fromEntries(Object.keys(OPSI).map(k=>[k,rapiOpsi([...R.values()].map(r=>r.head[k]||''))])); // isi awal dari data yang sudah ada
+  if(!SET.opsi) SET.opsi=Object.fromEntries(['dept','jabatan'].map(k=>[k,rapiOpsi([...R.values()].map(r=>r.head[k]||''))])); // isi awal dari data yang sudah ada
   draw();
   if(navigator.storage&&navigator.storage.persist) navigator.storage.persist().catch(()=>{});
   if(!GAS&&'serviceWorker' in navigator&&location.protocol.startsWith('http')&&!/googleusercontent|claude/.test(location.hostname)){
@@ -1159,9 +1244,9 @@ async function siapkanPose(){ if(GAS||!('caches' in window)) return; try{ const 
   try{ new BroadcastChannel('gotrak').onmessage=async()=>{ const k=C?.id, f=V==='form'; const c=C; await load(); if(f) R.set(k,c); else if(k) C=R.get(k)||c; if(f) bar(); else draw(); }; }catch(e){}
   addEventListener('hashchange',cekUndangan);
   addEventListener('online',()=>{ sync(); selaras().catch(()=>{}); }); addEventListener('offline',bar);
-  document.addEventListener('visibilitychange',()=>{ if(!document.hidden) sync(); });
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ sync(); if(ditahan()||!petugas()) selaras().then(()=>{ if(V==='home') draw(); if(!ditahan()) sync(); }).catch(()=>{}); } });
   setInterval(()=>{ if(pend().length) sync(); },30000);
-  if(!await cekUndangan()){ sync(); selaras().then(()=>{ if(V==='set'&&!document.activeElement.matches('input,textarea')) draw(); }).catch(()=>{}); }
+  if(!await cekUndangan()){ sync(); selaras().then(()=>{ if(['home','set','akun','profil'].includes(V)&&!document.activeElement.matches('input,textarea,select')) draw(); sync(); }).catch(()=>{}); }
 })();
 </script>
 </body>
