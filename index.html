@@ -435,7 +435,7 @@ function call(o,key=SET.key){
   const body=JSON.stringify({...o,key});
   if(GAS) return new Promise((ok,no)=>google.script.run.withSuccessHandler(x=>ok(JSON.parse(x))).withFailureHandler(no).api(body));
   // text/plain supaya browser tidak mengirim preflight, yang tidak dilayani Apps Script
-  return fetch(SET.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body}).then(r=>r.json());
+  return fetch(SET.url,{method:'POST',signal:AbortSignal.timeout?.(o.action==='save'?18e4:6e4),headers:{'Content-Type':'text/plain;charset=utf-8'},body}).then(r=>r.json());
 }
 const pend = () => [...R.values()].filter(r=>r.status==='pending');
 const kunci = f => navigator.locks ? navigator.locks.request('gotrak-sync',f) : f();
@@ -475,12 +475,23 @@ async function tolak(res){ // server menolak: catat sebabnya supaya layar yang t
   else if(res.code==='AKUN'){ SET.peran='daftar'; SET.daftar=SET.key; }
   else if(res.code==='STATUS'&&SET.akun) SET.akun.status=res.status;
   else return; await kv('set',SET); }
-function ubahOpsi(){ if(petugas()) return kv('set',SET); SET.opsiBaru=Date.now(); kv('set',SET); clearTimeout(tO); tO=setTimeout(()=>selaras().catch(()=>{}),1500); }
+let opsiGagal='';
+function ubahOpsi(){ if(petugas()) return kv('set',SET); SET.opsiBaru=Date.now(); opsiGagal=''; kv('set',SET); tulisStatOpsi(); clearTimeout(tO); tO=setTimeout(()=>selaras().catch(()=>{ opsiGagal='belum ada sambungan, dicoba lagi otomatis'; tulisStatOpsi(); }),1200); }
+const statOpsi = () => petugas()||!siap()?'':SET.lamaServer?'Belum bisa disimpan lengkap: Kode.gs di Apps Script masih versi lama. Isian tetap ada di perangkat ini.':opsiGagal?'Belum tersimpan: '+opsiGagal+'.':SET.opsiBaru?'Menyimpan ke Google Sheet…':'Tersimpan di Google Sheet.';
+function tulisStatOpsi(){ const e=$('#opsiStat'); if(e) e.textContent=statOpsi(); }
 const profil = () => ({nama:SET.penguji||'',jabatan:SET.jabatan||'',perusahaan:SET.perusahaan||'',nip:SET.nip||''});
 const pakaiProfil = p => { SET.penguji=p.nama; SET.jabatan=p.jabatan; SET.perusahaan=p.perusahaan; SET.nip=p.nip; if('ttd' in p){ if(p.ttd) SET.ttd=p.ttd; else delete SET.ttd; } };
 const profilKurang = () => [[SET.penguji,'nama'],[SET.jabatan,'jabatan'],[SET.perusahaan,'perusahaan'],[SET.ttd,'tanda tangan']].filter(x=>!(x[0]||'').trim()).map(x=>x[1]);
 function ubahProfil(){ if(!SET.akun) return; SET.profilBaru=Date.now(); kv('set',SET); clearTimeout(tP); tP=setTimeout(()=>selaras().catch(()=>{}),1500); }
-async function selaras(res){ // peran, status akun, profil, dan daftar pilihan disamakan dengan Sheet
+// satu per satu: jawaban Google bisa lambat dan tidak berurutan, jadi kiriman lama tidak boleh menyusul yang baru
+let rantai=Promise.resolve(), terakhirSelaras=0;
+const selaras = res => rantai=rantai.catch(()=>{}).then(()=>selaras_(res));
+const potret = () => JSON.stringify([SET.opsi,SET.peran,SET.akun,!!SET.putus,SET.menunggu,SET.lamaServer,SET.penguji,SET.perusahaan]);
+async function segarkan(){ const a=potret(); terakhirSelaras=Date.now(); await selaras(); if(potret()!==a&&['home','set','akun','profil','form'].includes(V)) gambar(); }
+// gambar ulang tanpa mengganggu orang yang sedang mengetik
+function gambar(){ const e=document.activeElement, k=e?.dataset?.p; if(e?.dataset?.daftar) return tulisStatOpsi(); if($('dialog[open]')) return;
+  let a,b; try{ a=e.selectionStart; b=e.selectionEnd; }catch(x){} draw(); const n=k&&document.querySelector(`[data-p="${CSS.escape(k)}"]`); if(n){ n.focus({preventScroll:true}); try{ if(a!=null) n.setSelectionRange(a,b); }catch(x){} } }
+async function selaras_(res){ // peran, status akun, profil, dan daftar pilihan disamakan dengan Sheet
   if(!siap()) return; const kunciAwal=SET.key; res??=await call({action:'ping'}); if(SET.key!==kunciAwal) return res;
   if(!res.ok){ await tolak(res); return res; }
   delete SET.putus; SET.peran=res.peran||'admin'; if(res.peran==='daftar') SET.daftar=SET.key;
@@ -489,8 +500,11 @@ async function selaras(res){ // peran, status akun, profil, dan daftar pilihan d
     if(SET.profilBaru){ const at=SET.profilBaru, p=profil(); if(p.nama&&p.jabatan&&p.perusahaan){ const k=await call({action:'profil',profil:{...p,ttd:SET.ttd||''}}); if(k.ok&&SET.profilBaru===at) delete SET.profilBaru; } }
     else pakaiProfil(res.profil); }
   if(res.peran){ const isiLokal=Object.values(SET.opsi||{}).some(a=>a.length);
-    if(!petugas()&&(SET.opsiBaru||(!res.opsi&&isiLokal))){ const at=SET.opsiBaru, k=await call({action:'opsi',opsi:SET.opsi}); if(k.ok&&SET.opsiBaru===at) delete SET.opsiBaru; }
-    else if(res.opsi) SET.opsi=res.opsi; }
+    if(!petugas()&&(SET.opsiBaru||(!res.opsi&&isiLokal))){ let at;
+      do{ at=SET.opsiBaru; const k=await call({action:'opsi',opsi:SET.opsi}); opsiGagal=k.ok?'':k.error; if(!k.ok) break; }while(SET.opsiBaru!==at); // ada ketikan baru selama menyimpan: simpan lagi
+      if(!opsiGagal&&!SET.lamaServer) delete SET.opsiBaru; }
+    else if(res.opsi) SET.opsi={...SET.opsi,...res.opsi}; } // daftar yang tidak dikenal server lama jangan sampai terhapus
+  tulisStatOpsi();
   await kv('set',SET); return res; }
 const kode = o => btoa(String.fromCharCode(...new TextEncoder().encode(JSON.stringify(o)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
 const bacaKode = t => JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(t.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))));
@@ -507,7 +521,7 @@ async function gabung(teks){ // teks = link undangan
   if(SET.akun&&SET.url===u.url&&!SET.putus){ SET.daftar=u.key; await kv('set',SET); toast('Kamu sudah masuk sebagai '+SET.penguji+'.'); return go('home'); }
   const pertama=!siap(); Object.assign(SET,u,{peran:'daftar'}); delete SET.opsiBaru; delete SET.menunggu; if(!SET.akun) delete SET.putus; if(pertama) SET.perusahaan='';
   await kv('set',SET); F.lewati=false; F.mode=SET.akun?'masuk':'baru'; go('akun');
-  try{ const r=await selaras(); if(!r.ok) toast('QR atau link ini sudah tidak berlaku. Minta yang terbaru ke admin.'); draw(); }catch(e){ toast('Perlu sinyal untuk membuat akun atau masuk.'); } }
+  try{ const r=await selaras(); if(!r.ok) toast('QR atau link ini sudah tidak berlaku. Minta yang terbaru ke admin.'); gambar(); }catch(e){ toast('Perlu sinyal untuk membuat akun atau masuk.'); } }
 async function cekUndangan(){ if(!location.hash.startsWith(UNDANG)) return false; const h=location.hash; history.replaceState(null,'',location.pathname+location.search); await gabung(h); return true; }
 let undangan='';
 async function tulisSalin(t){ const i=document.createElement('textarea'); i.value=t; document.body.append(i); i.select(); const ok=document.execCommand('copy'); i.remove(); toast(ok?'Link disalin.':'Tidak bisa menyalin. Pakai tombol WhatsApp.'); }
@@ -813,12 +827,12 @@ function vSet(){
   const akunP=`<h2>Akun saya</h2><p><b>${esc(SET.penguji)}</b><br><span class="mut">${esc(SET.akun?.hp)} · ${ditahan()||'Aktif'}</span></p>
   <details class="arti"><summary>Ganti PIN</summary><div class="grid">${PIN('f.pinLama','PIN sekarang','current-password')}${PIN('f.pinBaru','PIN baru, 6 angka','new-password')}</div><p><button class="btn" data-a="gantiPin">Simpan PIN baru</button></p></details>
   <details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details><p><button class="btn danger" data-a="keluarAkun">Keluar dari akun</button></p>`;
-  return `<h1>Pengaturan</h1>${SET.akun?akunP:`<h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.</p>${SET.lamaServer?'<div class="warn">Akun petugas butuh Kode.gs versi baru di Apps Script.</div>':''}${petugas()?`<details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details>`:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}`}
+  return `<h1>Pengaturan</h1>${SET.akun?akunP:`<h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.</p>${SET.lamaServer?'<div class="warn">Kode.gs di Apps Script masih versi lama, jadi akun petugas dan daftar perusahaan belum bisa dipakai. Ganti isinya, lalu Terapkan > Kelola deployment > pensil > Versi baru.</div>':''}${petugas()?`<details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details>`:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}`}
   ${!petugas()&&siap()&&!SET.lamaServer?`<h2 id="petugas" style="scroll-margin-top:76px">Petugas</h2><div id="akun">${daftarAkun()}</div>`:''}
   ${vUndang()}
   ${GAS?'<div class="warn">Halaman ini versi Apps Script: harus dibuka saat ada sinyal. Setelah terbuka, pengisian tetap jalan tanpa sinyal selama halaman tidak ditutup atau dimuat ulang.</div>':''}
   <h2>${SET.akun?'Profil':'Kop dan data tetap'}</h2><div class="grid">${SET.akun?pilihPt('set.perusahaan')+inp('set.jabatan','Jabatan'):inp('set.perusahaan','Perusahaan')}${inp('set.alamat','Alamat/jobsite')}${inp('set.penguji','Nama penguji')}${inp('set.nip','NIP/No. Reg')}</div>
-  <h2>Pilihan di formulir</h2><p class="mut">${petugas()?'Daftar ini diatur admin dan diperbarui otomatis.':'Tulis satu pilihan per baris. Tambah, ganti, atau hapus langsung di sini; tersimpan otomatis dan dipakai semua perangkat yang tersambung. Data yang sudah ada tidak berubah.'}</p><div class="grid">${Object.entries(OPSI).map(([k,l])=>`<label class="f">${l}<textarea data-daftar="${k}" rows="8" ${petugas()?'readonly':''}>${esc(opsi(k).join('\n'))}</textarea></label>`).join('')}</div>
+  <h2>Pilihan di formulir</h2><p class="mut">${petugas()?'Daftar ini diatur admin dan diperbarui otomatis.':'Tulis satu pilihan per baris. Tambah, ganti, atau hapus langsung di sini; tersimpan otomatis dan dipakai semua perangkat yang tersambung. Data yang sudah ada tidak berubah.'}</p><div class="grid">${Object.entries(OPSI).map(([k,l])=>`<label class="f">${l}<textarea data-daftar="${k}" rows="8" ${petugas()?'readonly':''}>${esc(opsi(k).join('\n'))}</textarea></label>`).join('')}</div>${petugas()?'':`<p class="mut" id="opsiStat" role="status">${statOpsi()}</p>`}
   <h2>Tanda tangan</h2><p class="mut">Terpasang otomatis di data yang kamu selesaikan, selama nama penguji di data sama dengan Nama penguji di atas.</p>
   ${isiTtd()}
   <h2>Logo kop laporan</h2><div class="row">${SET.logo?`<img src="${SET.logo}" alt="Logo" style="height:48px"><button class="btn" data-a="hlogo">Hapus logo</button>`:'<label class="btn">Pilih logo<input type="file" accept="image/*" id="logo" hidden></label>'}</div>
@@ -1228,7 +1242,7 @@ const lepas=e=>{ if(kt){ const k=kotakan(e); kt=null; if(k[2]<.08||k[3]<.08) ret
 document.addEventListener('pointerup',lepas); document.addEventListener('pointercancel',lepas);
 // unduh model pose sekali supaya deteksi jalan tanpa sinyal
 async function siapkanPose(){ if(GAS||!('caches' in window)) return; try{ const c=await caches.open('pose-1'), f=[...POSE_FILES,...(simd()?['pose_solution_simd_wasm_bin.js','pose_solution_simd_wasm_bin.wasm']:['pose_solution_wasm_bin.js','pose_solution_wasm_bin.wasm'])].map(x=>new URL(POSE_DIR+x,location.href).href);
-  for(const u of f) if(!await c.match(u)){ const q=await fetch(u); if(!q.ok) throw 0; await c.put(u,q); } poseSiap=true; }catch(e){ poseSiap=false; } if(V==='set'&&!document.activeElement.matches('input,textarea,select')) draw(); }
+  for(const u of f) if(!await c.match(u)){ const q=await fetch(u); if(!q.ok) throw 0; await c.put(u,q); } poseSiap=true; }catch(e){ poseSiap=false; } if(V==='set') gambar(); }
 
 /* =====================================================================
    8. MULAI
@@ -1243,10 +1257,10 @@ async function siapkanPose(){ if(GAS||!('caches' in window)) return; try{ const 
   }
   try{ new BroadcastChannel('gotrak').onmessage=async()=>{ const k=C?.id, f=V==='form'; const c=C; await load(); if(f) R.set(k,c); else if(k) C=R.get(k)||c; if(f) bar(); else draw(); }; }catch(e){}
   addEventListener('hashchange',cekUndangan);
-  addEventListener('online',()=>{ sync(); selaras().catch(()=>{}); }); addEventListener('offline',bar);
-  document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ sync(); if(ditahan()||!petugas()) selaras().then(()=>{ if(V==='home') draw(); if(!ditahan()) sync(); }).catch(()=>{}); } });
-  setInterval(()=>{ if(pend().length) sync(); },30000);
-  if(!await cekUndangan()){ sync(); selaras().then(()=>{ if(['home','set','akun','profil'].includes(V)&&!document.activeElement.matches('input,textarea,select')) draw(); sync(); }).catch(()=>{}); }
+  addEventListener('online',()=>{ sync(); segarkan().catch(()=>{}); }); addEventListener('offline',bar);
+  document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ sync(); if(ditahan()||Date.now()-terakhirSelaras>6e4) segarkan().then(()=>{ if(!ditahan()) sync(); }).catch(()=>{}); } });
+  setInterval(()=>{ if(pend().length) sync(); if(SET.opsiBaru&&!SET.lamaServer&&siap()) selaras().catch(()=>{}); },30000);
+  if(!await cekUndangan()){ sync(); segarkan().then(()=>sync()).catch(()=>{}); }
 })();
 </script>
 </body>

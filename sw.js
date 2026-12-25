@@ -1,6 +1,6 @@
 /* GOTRAK - membuat aplikasi bisa dibuka tanpa sinyal, dan mengirim antrean saat sinyal kembali.
    Kalau index.html diperbarui, naikkan angka VERSI. */
-const VERSI = 'gotrak-8';
+const VERSI = 'gotrak-9';
 const FILES = ['./', 'index.html', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
