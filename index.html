@@ -75,9 +75,10 @@ p{margin:6px 0}
 .jenjang .on i{color:#fff;font-size:20px}
 .jenjang .on.j1 i{background:var(--ok)}.jenjang .on.j2 i{background:#b57a00}.jenjang .on.j3 i{background:var(--hi)}
 .list{background:#fff;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-.list>button{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 14px;min-height:60px}
-.list>button:last-child{border-bottom:0}
-.list>button:hover{background:#f6f8f8}
+.list>button,.baris>button:first-child{display:grid;grid-template-columns:1fr auto;gap:2px 12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:12px 14px;min-height:60px}
+.list>button:last-child,.baris:last-child{border-bottom:0}
+.baris{display:flex;border-bottom:1px solid var(--line)}.baris>button:first-child{border-bottom:0;flex:1;min-width:0}.buang{border:0;border-left:1px solid var(--line);background:none;color:var(--hi);font-weight:600;font-size:15px;padding:0 16px;min-height:60px}
+.list>button:hover,.baris>button:hover{background:#f6f8f8}
 .list .r{text-align:right;font-variant-numeric:tabular-nums}
 .tag{display:inline-block;border-radius:4px;padding:1px 7px;font-size:13px;font-weight:600;background:#e3e7e9;color:#444d52}
 .L1{background:var(--okb);color:var(--ok)}.L2{background:var(--midb);color:var(--mid)}.L3{background:var(--hib);color:var(--hi)}
@@ -187,7 +188,7 @@ dialog::backdrop{background:#0007}
 @media print{
  body{background:#fff;font:9.5pt/1.3 Arial,sans-serif}
  header,nav,#hero,main,.bar,#toast,dialog{display:none!important}
- #print{display:block}
+ #print{display:block;padding:0 1.5px}
  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
 }
 #print .kop{display:flex;gap:12px;align-items:center;border-bottom:2.5pt solid #1c2023;box-shadow:0 1.5pt 0 0 var(--ore);padding-bottom:6px;margin-bottom:8px}
@@ -221,6 +222,13 @@ dialog::backdrop{background:#0007}
 #print .side svg{width:105px;flex:none}
 #print .fotopose{width:250px;flex:none;background:none}
 #print .side .fotopose svg{width:100%}
+#print .kartu{display:grid;grid-template-columns:190px 1fr;gap:12px;border:.8pt solid #555;padding:8px;margin:0 0 9px;break-inside:avoid;align-items:start}
+#print .kartu .fotopose{width:190px}#print .kartu .fotopose img{width:100%;display:block}
+#print .nofoto{border:.6pt dashed #888;color:#555;font-size:8.5pt;height:120px;display:flex;align-items:center;justify-content:center;text-align:center;padding:8px}
+#print .kh{display:flex;justify-content:space-between;gap:10px;align-items:center;font-size:10.5pt;margin-bottom:4px}#print .kh span{border:.6pt solid #555;padding:2px 8px;font-weight:700;white-space:nowrap}
+#print .ki{display:grid;grid-template-columns:1fr 1fr;gap:1px 12px;font-size:8.5pt;margin-bottom:5px}#print .kartu .g{font-size:8.5pt}#print .kartu .g td,#print .kartu .g th{padding:1.5px 5px}
+#print .kr{font-size:8.5pt;margin-top:5px}#print .kr ul{margin:1px 0 0;padding-left:15px}
+#print .bagian{background:#1c2023;color:#fff;font-weight:700;font-size:11pt;padding:5px 10px;margin:14px 0 4px;break-after:avoid}#print .bagian.hal{break-before:page}
 #print .foot{font-size:8pt;color:#555;margin-top:10px}
 </style>
 </head>
@@ -487,15 +495,15 @@ function ubahProfil(){ if(!SET.akun) return; SET.profilBaru=Date.now(); kv('set'
 let rantai=Promise.resolve(), terakhirSelaras=0;
 const selaras = res => rantai=rantai.catch(()=>{}).then(()=>selaras_(res));
 const potret = () => JSON.stringify([SET.opsi,SET.peran,SET.akun,!!SET.putus,SET.menunggu,SET.lamaServer,SET.penguji,SET.perusahaan]);
-async function segarkan(){ const a=potret(); terakhirSelaras=Date.now(); await selaras(); if(potret()!==a&&['home','set','akun','profil','form'].includes(V)) gambar(); }
+async function segarkan(){ const a=potret(); terakhirSelaras=Date.now(); await selaras(); if(potret()!==a&&['home','set','akun','profil','form'].includes(V)) gambar(); await tarikOtomatis(); }
 // gambar ulang tanpa mengganggu orang yang sedang mengetik
 function gambar(){ const e=document.activeElement, k=e?.dataset?.p; if(e?.dataset?.daftar) return tulisStatOpsi(); if($('dialog[open]')) return;
-  let a,b; try{ a=e.selectionStart; b=e.selectionEnd; }catch(x){} draw(); const n=k&&document.querySelector(`[data-p="${CSS.escape(k)}"]`); if(n){ n.focus({preventScroll:true}); try{ if(a!=null) n.setSelectionRange(a,b); }catch(x){} } }
+  let a,b; try{ a=e.selectionStart; b=e.selectionEnd; }catch(x){} const buka=[...document.querySelectorAll('#app details')].filter(d=>d.open).map(d=>d.firstElementChild.textContent); draw(); document.querySelectorAll('#app details').forEach(d=>{ if(buka.includes(d.firstElementChild.textContent)) d.open=true; }); const n=k&&document.querySelector(`[data-p="${CSS.escape(k)}"]`); if(n){ n.focus({preventScroll:true}); try{ if(a!=null) n.setSelectionRange(a,b); }catch(x){} } }
 async function selaras_(res){ // peran, status akun, profil, dan daftar pilihan disamakan dengan Sheet
   if(!siap()) return; const kunciAwal=SET.key; res??=await call({action:'ping'}); if(SET.key!==kunciAwal) return res;
   if(!res.ok){ await tolak(res); return res; }
   delete SET.putus; SET.peran=res.peran||'admin'; if(res.peran==='daftar') SET.daftar=SET.key;
-  SET.lamaServer=SET.peran==='admin'&&res.menunggu==null; SET.menunggu=res.menunggu||0;
+  SET.lamaServer=SET.peran==='admin'&&res.menunggu==null; SET.menunggu=res.menunggu||0; ubahServer=res.ubah;
   if(res.profil){ const baruAktif=SET.akun?.status!=='Aktif'&&res.status==='Aktif'&&SET.akun; SET.akun={hp:res.profil.hp,status:res.status}; if(baruAktif) toast('Akun kamu sudah disetujui.');
     if(SET.profilBaru){ const at=SET.profilBaru, p=profil(); if(p.nama&&p.jabatan&&p.perusahaan){ const k=await call({action:'profil',profil:{...p,ttd:SET.ttd||''}}); if(k.ok&&SET.profilBaru===at) delete SET.profilBaru; } }
     else pakaiProfil(res.profil); }
@@ -519,7 +527,7 @@ async function gabung(teks){ // teks = link undangan
   else if(siap()&&!petugas()){ if(!await tanya('Perangkat ini tersambung sebagai admin. Kalau dilanjutkan, perangkat ini menjadi petugas: kunci admin dan salinan data yang sudah terkirim dihapus dari sini. Data di Google Sheet tetap ada.','Jadi petugas')) return;
     for(const r of [...R.values()]) if(r.status==='synced') await drop(r.id); }
   if(SET.akun&&SET.url===u.url&&!SET.putus){ SET.daftar=u.key; await kv('set',SET); toast('Kamu sudah masuk sebagai '+SET.penguji+'.'); return go('home'); }
-  const pertama=!siap(); Object.assign(SET,u,{peran:'daftar'}); delete SET.opsiBaru; delete SET.menunggu; if(!SET.akun) delete SET.putus; if(pertama) SET.perusahaan='';
+  const pertama=!siap(); Object.assign(SET,u,{peran:'daftar'}); delete SET.opsiBaru; delete SET.tarikAt; delete SET.tarikJam; delete SET.ubah; delete SET.menunggu; if(!SET.akun) delete SET.putus; if(pertama) SET.perusahaan='';
   await kv('set',SET); F.lewati=false; F.mode=SET.akun?'masuk':'baru'; go('akun');
   try{ const r=await selaras(); if(!r.ok) toast('QR atau link ini sudah tidak berlaku. Minta yang terbaru ke admin.'); gambar(); }catch(e){ toast('Perlu sinyal untuk membuat akun atau masuk.'); } }
 async function cekUndangan(){ if(!location.hash.startsWith(UNDANG)) return false; const h=location.hash; history.replaceState(null,'',location.pathname+location.search); await gabung(h); return true; }
@@ -574,18 +582,28 @@ function daftarAkun(){ if(!F.akun) return '<p class="mut">Memuat…</p>'; if(!F.
   const b=(a,v,l,c='')=>`<button class="btn ${c}" data-a="aturAkun" data-hp="${a.hp}" data-v="${v}">${l}</button>`, urut={Menunggu:0,Aktif:1,Nonaktif:2};
   return [...F.akun].sort((x,y)=>urut[x.status]-urut[y.status]||x.nama.localeCompare(y.nama)).map(a=>`<div class="card"><div class="row" style="justify-content:space-between"><b>${esc(a.nama)}</b><span class="tag ${a.status==='Menunggu'?'L2':a.status==='Aktif'?'L1':''}">${{Menunggu:'Menunggu persetujuan',Aktif:'Aktif',Nonaktif:'Nonaktif'}[a.status]}</span></div>
   <p class="mut" style="margin:4px 0 10px">${esc([a.jabatan,a.perusahaan,a.hp].filter(Boolean).join(' · '))}</p><div class="row">${a.status==='Menunggu'?b(a,'Aktif','Setujui','p')+b(a,'Nonaktif','Tolak'):a.status==='Aktif'?b(a,'pin','Reset PIN')+b(a,'Nonaktif','Nonaktifkan','danger'):b(a,'Aktif','Aktifkan')}</div></div>`).join(''); }
-async function tarik(){
+// b: tombol ditekan = ambil semua. otomatis (admin) = hanya yang baru, tanpa mengganggu
+let menarik=false;
+async function tarik(b,otomatis){
   if(!siap()){ go('set'); return toast('Isi sambungan ke Google Sheet dulu.'); }
-  toast('Mengambil data…');
+  if(menarik) return; menarik=true; if(!otomatis) toast('Mengambil data…');
   try{
-    const res=await call({action:'list'}); if(!res.ok){ await tolak(res); throw new Error(res.error); }
+    const ubah=ubahServer, sejak=otomatis?SET.tarikAt:'', kunciAwal=SET.key, res=await call({action:'list',sejak}); if(SET.key!==kunciAwal) return; if(!res.ok){ await tolak(res); throw new Error(res.error); }
     const ada=new Set(res.records.map(x=>x.id)); let n=0;
     for(const s of res.records){ const l=R.get(s.id); if(l&&(l.status!=='synced'||l.updatedAt>=s.updatedAt)) continue;
       s.photos=(s.photos||[]).map(f=>({...f,data:l?.photos.find(x=>x.id===f.id)?.data})); s.status='synced'; await put(s); n++; }
-    if(!petugas()) for(const l of [...R.values()]) if(l.status==='synced'&&!ada.has(l.id)) await drop(l.id);
-    draw(); toast(n?n+' data baru diambil dari Sheet.':'Data sudah sama dengan Sheet.');
-  }catch(e){ toast('Gagal mengambil data: '+(e.message==='Failed to fetch'?'tidak ada sambungan':e.message)); }
+    for(const id of res.dihapus||[]) if(R.get(id)?.status==='synced'){ await drop(id); n++; }
+    if(!petugas()){ if(!sejak) for(const l of [...R.values()]) if(l.status==='synced'&&!ada.has(l.id)){ await drop(l.id); n++; }
+      SET.tarikAt=res.waktu||''; SET.ubah=ubah; SET.tarikJam=Date.now(); await kv('set',SET); }
+    if(!otomatis){ draw(); toast(n?n+' data baru diambil dari Sheet.':'Data sudah sama dengan Sheet.'); }
+    else { if(['home','rekap'].includes(V)) gambar(); if(n) toast(n+' pembaruan data dari petugas.'); }
+  }catch(e){ if(!otomatis) toast('Gagal mengambil data: '+(e.message==='Failed to fetch'?'tidak ada sambungan':e.message)); }
+  finally{ menarik=false; }
 }
+// admin: data semua petugas masuk sendiri. Server lama tidak memberi tanda perubahan, jadi diambil paling sering tiap 5 menit
+let ubahServer;
+async function tarikOtomatis(){ if(petugas()||!siap()||!navigator.onLine) return; if(ubahServer?ubahServer!==SET.ubah:Date.now()-(SET.tarikJam||0)>3e5) await tarik(null,true); }
+const infoTarik = () => petugas()||!siap()?'':`<p class="mut">Data semua petugas masuk otomatis selama ada sinyal.${SET.tarikJam?' Terakhir diperbarui '+new Date(SET.tarikJam).toLocaleString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})+'.':''}</p>`;
 
 /* =====================================================================
    4. TAMPILAN
@@ -602,7 +620,7 @@ function tandaiKosong(){ document.querySelectorAll('.kosong').forEach(e=>e.class
   for(const [st,,q] of kurang(C)) if(st===step&&(cek||(q.startsWith('#b_')&&setengah(C.parts[q.slice(3)])))){ const e=$(q); if(e) (e.closest('.card')||e.closest('.seg')||e.closest('.opt')||e).classList.add('kosong'); } }
 function keKosong(x){ if(step!==x[0]){ step=x[0]; draw(); } tandaiKosong(); const e=$(x[2]); if(!e) return; const t=e.closest('.card')||e; t.scrollIntoView({block:'center',behavior:'smooth'}); if(e.matches('input,select')) e.focus({preventScroll:true}); }
 function tahan(m){ cek=true; toast(m.length===1?m[0][1]+'. Lengkapi dulu.':`${m.length} isian belum lengkap. Mulai dari: ${m[0][1]}.`); keKosong(m[0]); }
-function go(v,r){ cek=false; tandai=false; V=v; C=r||null; step=0; draw(); scrollTo(0,0); }
+function go(v,r){ if(V==='form'&&C&&C!==r&&drafKosong(C)){ clearTimeout(tS); drop(C.id).catch(()=>{}); } cek=false; tandai=false; V=v; C=r||null; step=0; draw(); scrollTo(0,0); }
 const get = (o,p) => p.split('.').reduce((a,k)=>a?.[k],o);
 const put2 = (o,p,v) => { const k=p.split('.'), l=k.pop(); k.reduce((a,x)=>a[x]??={},o)[l]=v; };
 const akar = p => p.startsWith('set.')?[SET,p.slice(4)]:p.startsWith('lap.')?[LAP,p.slice(4)]:p.startsWith('f.')?[F,p.slice(2)]:[C,p];
@@ -691,13 +709,19 @@ function vHome(){
   <div class="start"><button data-a="new" data-v="D">${ikon('D')}<span><b>Daftar periksa baru</b><span class="mut">SNI 9011 Lampiran D: potensi bahaya per pekerjaan, 43 butir</span></span></button>
   <button data-a="new" data-v="S">${ikon('S')}<span><b>Survei keluhan baru</b><span class="mut">SNI 9011 Lampiran B: keluhan GOTRAK per pekerja, 12 bagian tubuh</span></span></button>
   ${Object.entries(METODE).map(([k,m])=>`<button data-a="new" data-v="${k}">${ikon(k)}<span><b>${m.nm} baru</b><span class="mut">${m.ket}</span></span></button>`).join('')}</div>
-  <h2>Data di perangkat ini</h2>
+  <h2>${petugas()||!siap()?'Data di perangkat ini':'Data semua petugas'}</h2>${infoTarik()}
   ${a.length>6?`<input class="in" data-p="f.cari" placeholder="Cari nama, pekerjaan, departemen" value="${esc(F.cari)}" style="margin-bottom:10px">`:''}
-  <div id="daftar">${daftar(a,q)}</div>`;
+  <div id="daftar">${daftar(a,q)}</div>${semuaDraf().length>1?`<p style="margin-top:12px"><button class="btn danger" data-a="hapusSemuaDraf">Hapus semua draf (${semuaDraf().length})</button></p>`:''}`;
 }
+// draf yang belum pernah dikirim boleh dibuang; perubahan pada data terkirim tidak termasuk
+const drafMurni = r => r.status==='draft'&&!r.sent&&!r.deleted;
+const semuaDraf = () => [...R.values()].filter(drafMurni);
+// draf kosong = sama dengan formulir baru, selain yang terisi otomatis
+const padatkan = o => { if(o==null||o==='') return undefined; if(typeof o!=='object') return o; const a=Object.entries(o).map(([k,v])=>[k,padatkan(v)]).filter(x=>x[1]!==undefined).sort((x,y)=>x[0]<y[0]?-1:1); return a.length?a:undefined; };
+function drafKosong(r){ if(!drafMurni(r)) return false; const inti=x=>{ const {id,status,createdAt,updatedAt,head,...isi}=x, {tanggal,perusahaan,penguji,nip,...h}=head; return JSON.stringify(padatkan({isi,h})); }; return inti(r)===inti(baru(r.type)); }
 function daftar(a,q){
-  const b=a.filter(r=>!q||[jenis(r),r.head.nama,r.head.pekerjaan,r.head.jabatan,r.head.dept].join(' ').toLowerCase().includes(q));
-  return b.length?`<div class="list">${b.map(r=>`<button data-a="open" data-id="${r.id}"><span><b>${esc(r.type!=='S'?(r.head.pekerjaan||'Pekerjaan belum diisi'):(r.head.nama||'Tanpa nama'))}</b></span><span class="r">${r.status==='draft'&&kurang(r).length?'':ringkas(r)}</span><span class="mut">${jenis(r)} · ${esc([r.type!=='S'?r.head.dept:r.head.jabatan,tgl(r.head.tanggal)].filter(Boolean).join(' · '))}</span><span class="r">${stat(r)}</span></button>`).join('')}</div>`
+  const b=a.filter(r=>!q||[jenis(r),r.head.nama,r.head.pekerjaan,r.head.jabatan,r.head.dept,r.head.penguji,r.head.perusahaan].join(' ').toLowerCase().includes(q));
+  return b.length?`<div class="list">${b.slice(0,60).map(r=>`${drafMurni(r)?'<div class="baris">':''}<button data-a="open" data-id="${r.id}"><span><b>${esc(r.type!=='S'?(r.head.pekerjaan||'Pekerjaan belum diisi'):(r.head.nama||'Tanpa nama'))}</b></span><span class="r">${r.status==='draft'&&kurang(r).length?'':ringkas(r)}</span><span class="mut">${jenis(r)} · ${esc([r.type!=='S'?r.head.dept:r.head.jabatan,tgl(r.head.tanggal)].filter(Boolean).join(' · '))}${petugas()||!siap()?'':'<br>'+esc([r.head.penguji,r.head.perusahaan].filter(Boolean).join(', '))}</span><span class="r">${stat(r)}</span></button>${drafMurni(r)?`<button class="buang" data-a="hapusDraf" data-id="${r.id}" aria-label="Hapus draf ${esc(r.head.pekerjaan||r.head.nama||jenis(r))}">Hapus</button></div>`:''}`).join('')}</div>${b.length>60?`<p class="mut">Menampilkan 60 data terbaru dari ${b.length}. Pakai pencarian untuk menemukan yang lain.</p>`:''}`
   :`<p class="mut">${a.length?'Tidak ada yang cocok.':'Belum ada data. Mulai dari salah satu formulir di atas.'}</p>`;
 }
 const jenis = r => POSTUR(r.type)?METODE[r.type].nm:r.type==='D'?'Daftar periksa':'Survei keluhan';
@@ -808,11 +832,17 @@ function vLihat(){
 const final = t => [...R.values()].filter(r=>r.type===t&&!r.deleted&&r.status!=='draft'&&(!F.dari||r.head.tanggal>=F.dari)&&(!F.sampai||r.head.tanggal<=F.sampai)&&(!F.dept||r.head.dept===F.dept)&&(!F.pt||r.head.perusahaan===F.pt));
 function prev(s){ return BAGIAN.map(([k,nm])=>{const n=s.filter(r=>r.sakit&&adaKeluhan(r.parts[k])).length,t=s.filter(r=>r.sakit&&r.parts[k]&&r.parts[k].f*r.parts[k].s>=8).length;return {k,nm,n,t,p:s.length?n/s.length*100:0};}).sort((a,b)=>b.p-a.p||b.t-a.t); }
 const warnaP = v => { const m=Object.fromEntries(v.map(x=>[x.k,x])); return k=>m[k].p>30?WARNA[3]:m[k].p>0?WARNA[2]:'#d5dbde'; };
+function ringkasan(){ const a=['D','S','R','E','O'].flatMap(final); if(!a.length) return ''; const g={};
+  for(const r of a){ const x=g[r.head.perusahaan||'Tanpa perusahaan']??={n:0,t:0,p:new Set()}; x.n++; if(tingkat(r)===3) x.t++; if(r.head.penguji) x.p.add(r.head.penguji); }
+  const b=Object.entries(g).sort((x,y)=>y[1].t-x[1].t||y[1].n-x[1].n), t=a.filter(r=>tingkat(r)===3).length;
+  return `<h2>Ringkasan: ${a.length} pengukuran, ${t} berisiko tinggi</h2><div class="scroll"><table class="t"><tr><th>Perusahaan</th><th class="n">Petugas</th><th class="n">Pengukuran</th><th class="n">Risiko tinggi</th></tr>${b.map(([k,x])=>`<tr><td>${esc(k)}</td><td class="n">${x.p.size}</td><td class="n">${x.n}</td><td class="n">${x.t?`<span class="tag L3">${x.t}</span>`:0}</td></tr>`).join('')}</table></div>`; }
 function vRekap(){
   const d=final('D').sort((a,b)=>calcD(b).total-calcD(a).total), s=final('S'), v=prev(s), dept=[...new Set([...R.values()].map(r=>r.head.dept).filter(Boolean))].sort(), pt=[...new Set([...R.values()].map(r=>r.head.perusahaan).filter(Boolean))].sort();
-  return `<h1>Rekap & laporan</h1><p class="mut">Hanya data yang sudah diselesaikan. Kalau pengukuran dilakukan di beberapa HP, ambil dulu data dari Sheet.</p>
+  return `<h1>Rekap & laporan</h1><p class="mut">Hanya data yang sudah diselesaikan. </p>${infoTarik()}
   <div class="grid k">${inp('f.dari','Dari tanggal',{t:'date',x:'data-r'})}${inp('f.sampai','Sampai tanggal',{t:'date',x:'data-r'})}<label class="f">Departemen<select data-p="f.dept" data-r><option value="">Semua</option>${dept.map(x=>`<option ${F.dept===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>${pt.length>1||F.pt?`<label class="f">Perusahaan<select data-p="f.pt" data-r><option value="">Semua</option>${pt.map(x=>`<option ${F.pt===x?'selected':''}>${esc(x)}</option>`).join('')}</select></label>`:''}</div>
-  ${petugas()?'<p class="mut">Rekap ini hanya berisi datamu sendiri.</p>':''}<p><button class="btn" data-a="tarik">${petugas()?'Ambil lagi data saya dari Sheet':'Ambil data dari Sheet'}</button></p>
+  ${petugas()?'<p class="mut">Rekap ini hanya berisi datamu sendiri.</p>':''}<p><button class="btn" data-a="tarik">${petugas()?'Ambil lagi data saya dari Sheet':'Ambil ulang semua dari Sheet'}</button></p>
+  ${s.length||semuaP().length?'<p><button class="btn p" data-a="cetakSemua">Cetak semua: keluhan + postur</button></p>':''}
+  ${petugas()?'':ringkasan()}
   <h2>Survei keluhan: ${s.length} pekerja</h2>
   ${s.length?`<p>${s.filter(r=>calcS(r).lv===3).length} pekerja punya keluhan berisiko tinggi (skor 8 ke atas).</p><div class="bodymap"><div>${tubuh(warnaP(v))}</div><div><table class="t"><tr><th>Bagian tubuh</th><th class="n">Keluhan</th><th class="n">Prevalensi</th><th class="n">Risiko tinggi</th></tr>${v.map(x=>`<tr><td>${x.nm}</td><td class="n">${x.n}</td><td class="n">${x.p>30?`<span class="tag L3">${fmt(Math.round(x.p*10)/10)}%</span>`:fmt(Math.round(x.p*10)/10)+'%'}</td><td class="n">${x.t}</td></tr>`).join('')}</table><p class="mut">Merah: prevalensi di atas 30%, pekerjaannya diprioritaskan untuk diamati (SNI: lebih dari 30–40%).</p></div></div><p><button class="btn p" data-a="cetakP">Cetak rekap survei</button></p>`:'<p class="mut">Belum ada survei pada filter ini.</p>'}
   ${rekapP()}
@@ -827,7 +857,7 @@ function vSet(){
   const akunP=`<h2>Akun saya</h2><p><b>${esc(SET.penguji)}</b><br><span class="mut">${esc(SET.akun?.hp)} · ${ditahan()||'Aktif'}</span></p>
   <details class="arti"><summary>Ganti PIN</summary><div class="grid">${PIN('f.pinLama','PIN sekarang','current-password')}${PIN('f.pinBaru','PIN baru, 6 angka','new-password')}</div><p><button class="btn" data-a="gantiPin">Simpan PIN baru</button></p></details>
   <details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details><p><button class="btn danger" data-a="keluarAkun">Keluar dari akun</button></p>`;
-  return `<h1>Pengaturan</h1>${SET.akun?akunP:`<h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.</p>${SET.lamaServer?'<div class="warn">Kode.gs di Apps Script masih versi lama, jadi akun petugas dan daftar perusahaan belum bisa dipakai. Ganti isinya, lalu Terapkan > Kelola deployment > pensil > Versi baru.</div>':''}${petugas()?`<details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details>`:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}`}
+  return `<h1>Pengaturan</h1>${SET.akun?akunP:`<h2>Sambungan ke Google Sheet</h2>${siap()&&SET.peran?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.</p>${SET.lamaServer?'<div class="warn">Kode.gs di Apps Script masih versi lama, jadi akun petugas dan daftar perusahaan belum bisa dipakai. Ganti isinya, lalu Terapkan > Kelola deployment > pensil > Versi baru.</div>':''}${petugas()?`<details class="arti"><summary>Masuk sebagai admin</summary>${masukAdmin()}</details>`:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}`}
   ${!petugas()&&siap()&&!SET.lamaServer?`<h2 id="petugas" style="scroll-margin-top:76px">Petugas</h2><div id="akun">${daftarAkun()}</div>`:''}
   ${vUndang()}
   ${GAS?'<div class="warn">Halaman ini versi Apps Script: harus dibuka saat ada sinyal. Setelah terbuka, pengisian tetap jalan tanpa sinyal selama halaman tidak ditutup atau dimuat ulang.</div>':''}
@@ -844,7 +874,7 @@ function vSet(){
    5. AKSI
    ===================================================================== */
 const A = {
-  nav:b=>{ go(b.dataset.v); if(V==='set') muatAkun(); },
+  nav:b=>{ go(b.dataset.v); if(V==='set') muatAkun(); else if(!petugas()&&Date.now()-terakhirSelaras>15e3) segarkan().catch(()=>{}); },
   modeAkun:b=>{ F.mode=b.dataset.v; draw(); }, lewati:()=>{ F.lewati=true; go('home'); }, keAkun:()=>{ F.lewati=false; go('akun'); },
   keAkunAdmin:()=>{ go('set'); $('#petugas')?.scrollIntoView(); muatAkun(); },
   masukAkun:()=>kirimAkun('masuk'),
@@ -861,7 +891,7 @@ const A = {
     b.disabled=true; let r; try{ r=await call(v==='pin'?{action:'akunPin',hp}:{action:'akunStatus',hp,status:v}); }catch(e){} b.disabled=false;
     if(!r) return toast('Perlu sinyal untuk mengatur akun.'); if(!r.ok) return toast(r.error);
     if(v==='pin') await tanya(`PIN sementara ${a.nama}: ${r.pin}. Sampaikan langsung ke orangnya, lalu minta dia menggantinya di Pengaturan. PIN ini tidak ditampilkan lagi.`,'Sudah dicatat');
-    else toast(v==='Aktif'?a.nama+' disetujui.':a.nama+' tidak bisa mengirim data.'); await muatAkun(); }, sync:()=>sync(true), tarik,
+    else toast(v==='Aktif'?a.nama+' disetujui.':a.nama+' tidak bisa mengirim data.'); await muatAkun(); }, sync:()=>sync(true), tarik:()=>tarik(),
   new:b=>{ go('form',baru(b.dataset.v)); },
   open:b=>{ const r=R.get(b.dataset.id); go(r.status==='draft'?'form':'lihat',r); },
   step:b=>{ step=+b.dataset.v; draw(); scrollTo(0,0); }, next:()=>{ const m=kurang(C).filter(x=>x[0]===step); if(m.length) return tahan(m); cek=false; $('#toast').hidden=true; step++; draw(); scrollTo(0,0); },
@@ -890,6 +920,8 @@ const A = {
     if(!await tanya(kirim?'Hapus data ini? Di Google Sheet barisnya ditandai "Dihapus", tidak benar-benar hilang.':'Hapus draf ini?','Hapus')) return;
     clearTimeout(tS); if(!kirim) await drop(r.id); else { r.out??=keluar(r); r.deleted=true; r.status='pending'; r.updatedAt=new Date().toISOString(); await put(r); }
     go('home'); daftarSync(); sync(); },
+  hapusDraf:async b=>{ const r=R.get(b.dataset.id); if(!r||!drafMurni(r)||!await tanya('Hapus draf ini? Isiannya belum pernah dikirim, jadi tidak bisa dikembalikan.','Hapus')) return; clearTimeout(tS); await drop(r.id); draw(); toast('Draf dihapus.'); },
+  hapusSemuaDraf:async()=>{ const d=semuaDraf(); if(!d.length||!await tanya(`Hapus ${d.length} draf? Semuanya belum pernah dikirim, jadi tidak bisa dikembalikan. Data yang sudah terkirim tidak ikut terhapus.`,'Hapus semua')) return; clearTimeout(tS); for(const r of d) await drop(r.id); draw(); toast(d.length+' draf dihapus.'); },
   undang:()=>mintaUndangan(false),
   gantiUndangan:async()=>{ if(await tanya('Ganti QR? QR dan link lama tidak bisa dipakai lagi untuk mendaftar atau masuk. Petugas yang sedang masuk tidak terganggu.','Ganti')) mintaUndangan(true); },
   salinUndangan:async()=>{ try{ await navigator.clipboard.writeText(undangan); toast('Link disalin.'); }catch(e){ await tulisSalin(undangan); } },
@@ -897,10 +929,10 @@ const A = {
   jadiAdmin:async()=>{ const key=(F.kunci||'').trim(); if(!key) return toast('Isi dulu kunci admin.'); const lama=SET.key; let r; SET.key=key;
     try{ r=await call({action:'ping'}); }catch(e){} SET.key=lama;
     if(!r) return toast('Perlu sinyal untuk memeriksa kunci.'); if(!r.ok||r.peran!=='admin') return toast('Kunci admin salah.');
-    SET.key=key; F.kunci=''; F.a=null; delete SET.akun; delete SET.putus; delete SET.profilBaru; await selaras(r); V='set'; muatAkun(); toast('Sekarang tersambung sebagai admin.'); netErr=''; draw(); sync(); },
-  tes:async()=>{ if((SET.url||'').includes(UNDANG)){ const l=SET.url; SET.url=''; SET.key=''; return gabung(l); } SET.url=(SET.url||'').trim(); SET.key=(SET.key||'').trim(); await kv('set',SET); if(!siap()) return toast('Lengkapi dulu URL dan kunci akses.');
+    SET.key=key; F.kunci=''; F.a=null; delete SET.tarikAt; delete SET.tarikJam; delete SET.ubah; delete SET.akun; delete SET.putus; delete SET.profilBaru; await selaras(r); V='set'; muatAkun(); tarikOtomatis(); toast('Sekarang tersambung sebagai admin.'); netErr=''; draw(); sync(); },
+  tes:async()=>{ if((SET.url||'').includes(UNDANG)){ const l=SET.url; SET.url=''; SET.key=''; return gabung(l); } SET.url=(SET.url||'').trim(); SET.key=(SET.key||'').trim(); delete SET.tarikAt; delete SET.tarikJam; delete SET.ubah; await kv('set',SET); if(!siap()) return toast('Lengkapi dulu URL dan kunci akses.');
     if(!GAS&&!/^https:\/\/script\.google\.com\/.+\/exec$/.test(SET.url)) return toast('URL harus diawali https://script.google.com dan diakhiri /exec.');
-    toast('Mengetes…'); try{ const r=await call({action:'ping'}); if(!r.ok) return toast(r.error); await selaras(r); toast('Tersambung.'); netErr=''; draw(); sync(); muatAkun(); }catch(e){ toast('Tidak tersambung. Cek sinyal, URL, dan akses web app harus "Anyone".'); } },
+    toast('Mengetes…'); try{ const r=await call({action:'ping'}); if(!r.ok) return toast(r.error); await selaras(r); toast('Tersambung.'); netErr=''; draw(); sync(); muatAkun(); tarikOtomatis(); }catch(e){ toast('Tidak tersambung. Cek sinyal, URL, dan akses web app harus "Anyone".'); } },
   draf:async()=>{ if((LAP.analisis||LAP.simpul||LAP.syarat)&&!await tanya('Ganti analisis, kesimpulan, dan persyaratan yang sudah ditulis?','Ganti')) return;
     const d=final('D').map(r=>({r,c:calcD(r)})).sort((a,b)=>b.c.total-a.c.total), n=l=>d.filter(x=>x.c.lv===l).length, hit={}, g=[...new Set(d.filter(x=>x.c.lv>1).flatMap(x=>x.c.flag.map(f=>f.g)))];
     d.forEach(x=>x.c.flag.forEach(f=>{const k=f.n==='33'?'Berat beban pada pengangkatan manual':f.t;hit[k]=(hit[k]||0)+1;}));
@@ -908,7 +940,7 @@ const A = {
     LAP.analisis=`Dari ${d.length} pekerjaan yang diukur, ${n(3)} berbahaya (skor 7 ke atas), ${n(2)} perlu pengamatan lebih lanjut, dan ${n(1)} aman. Skor tertinggi ada pada ${d[0].r.head.pekerjaan} (${d[0].r.head.dept}) dengan total ${fmt(d[0].c.total)}.`+(top.length?`\nPotensi bahaya bernilai lebih dari 2 yang paling sering muncul: ${top.map(x=>`${x[0]} (${x[1]} pekerjaan)`).join('; ')}.`:'')+(v.length?`\nDari ${s.length} pekerja yang disurvei, keluhan di atas 30% ada pada ${v.map(x=>`${x.nm.toLowerCase()} (${fmt(Math.round(x.p))}%)`).join(', ')}.`:'');
     LAP.simpul=n(3)?`Pekerjaan berikut berbahaya dan perlu segera dikendalikan: ${d.filter(x=>x.c.lv===3).map(x=>x.r.head.pekerjaan).join(', ')}.`:n(2)?`Tidak ada pekerjaan berkategori berbahaya. ${n(2)} pekerjaan perlu pengamatan lebih lanjut.`:'Seluruh pekerjaan yang diukur berada pada kondisi aman.';
     LAP.syarat=g.map(x=>'- '+KENDALI[x]).join('\n'); kv('lap',LAP); draw(); toast('Draf terisi. Periksa dan sesuaikan sebelum dicetak.'); },
-  cetak:()=>POSTUR(C.type)?cetak(`${METODE[C.type].nm} - ${C.head.pekerjaan} - ${C.head.tanggal}`,pPostur(C)):cetak(`${C.type==='D'?'Daftar Periksa Ergonomi':'Survei GOTRAK'} - ${C.type==='D'?C.head.pekerjaan:(C.head.nama||C.head.jabatan)} - ${C.head.tanggal}`, C.type==='D'?pD(C):pS(C)),
+  cetak:async()=>{ const C_=C; if(!await siapkanFoto(C.photos.map(f=>[C_,f]))||C!==C_) return; return POSTUR(C.type)?cetak(`${METODE[C.type].nm} - ${C.head.pekerjaan} - ${C.head.tanggal}`,pPostur(C)):cetak(`${C.type==='D'?'Daftar Periksa Ergonomi':'Survei GOTRAK'} - ${C.type==='D'?C.head.pekerjaan:(C.head.nama||C.head.jabatan)} - ${C.head.tanggal}`, C.type==='D'?pD(C):pS(C)); },
   cetakE:()=>cetak('Hasil Pengukuran Ergonomi - '+hari(),pE()), cetakP:()=>cetak('Rekap Survei GOTRAK - '+hari(),pP())
 };
 document.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(b) A[b.dataset.a](b); });
@@ -941,6 +973,15 @@ async function kecil(f,mx,png){ const u=URL.createObjectURL(f), i=new Image(); i
 const JUDUL=document.title;
 async function cetak(nama,html){ $('#print').innerHTML=html; document.title=nama.replace(/[\\/:*?"<>|]/g,' '); await Promise.all([...$('#print').querySelectorAll('img')].map(i=>i.decode().catch(()=>{}))); window.print(); }
 addEventListener('afterprint',()=>setTimeout(()=>document.title=JUDUL,1500));
+const FOTO=new Map(); // foto dari Drive, hanya selama aplikasi terbuka
+const isiFoto = (r,f) => f&&(f.data||FOTO.get(r.id+'_'+f.id));
+const fotoUtama = r => r.pose&&r.photos.find(x=>x.id===r.pose.foto)||r.photos[0];
+async function siapkanFoto(items){ // [[data, foto]] -> true kalau boleh lanjut mencetak
+  const kurang=items.filter(([r,f])=>f&&!isiFoto(r,f)&&f.url); if(!kurang.length||!siap()) return true;
+  let gagal=0; for(let i=0;i<kurang.length;i+=4){ toast(`Mengambil foto ${i+1} dari ${kurang.length}…`);
+    try{ const p=kurang.slice(i,i+4), k=await call({action:'foto',items:p.map(([r,f])=>({id:r.id,foto:f.id}))}); if(!k.ok){ gagal=kurang.length-i; if(k.code==='ACTION'||k.code==='PERAN') return tanya('Foto dari perangkat lain belum bisa diambil karena Kode.gs masih versi lama. Lanjut tanpa foto itu?','Lanjut'); break; }
+      for(const [r,f] of p){ const d=k.foto[r.id+'_'+f.id]; if(d) FOTO.set(r.id+'_'+f.id,d); else gagal++; } }catch(e){ gagal=kurang.length-i; break; } }
+  $('#toast').hidden=true; return tanya(gagal?`${gagal} foto tidak bisa diambil. Cetak tanpa foto itu?`:'Laporan siap dicetak.','Cetak'); } // ketukan baru, karena sebagian browser menolak mencetak setelah menunggu lama
 const kop = lamp => `<div class="kop">${SET.logo?`<img src="${SET.logo}" alt="">`:''}<div><b>${esc(SET.perusahaan||C?.head?.perusahaan||'')}</b>${esc(SET.alamat||'')}</div><span>SNI 9011:2021<br>${lamp}</span></div>`;
 const idt = a => `<table class="id">${a.reduce((o,x,i)=>{i%2?o[o.length-1].push(x):o.push([x]);return o;},[]).map(r=>`<tr>${r.map(([l,v])=>`<td>${l}</td><td>: ${esc(v||'–')}</td>`).join('')}</tr>`).join('')}</table>`;
 const ptugas = h => { const t=h.tugas.filter(x=>x.t); return t.length?`<h2>Tugas dan waktu</h2><table class="g"><tr><th>Tugas</th><th style="width:30%">Waktu</th></tr>${t.map(x=>`<tr><td>${esc(x.t)}</td><td>${esc(x.w)}</td></tr>`).join('')}</table>`:''; };
@@ -982,13 +1023,16 @@ function pE(){
   <h2>4. Analisis</h2><div class="txt">${esc(LAP.analisis)||'–'}</div><h2>5. Kesimpulan</h2><div class="txt">${esc(LAP.simpul)||'–'}</div><h2>6. Persyaratan (pengendalian) yang harus segera dipenuhi</h2><div class="txt">${esc(LAP.syarat)||'–'}</div>
   <div class="sign"><div><br>Disetujui: Manajer Teknis<div class="sp"></div>(${esc(LAP.manajer)||'……………………………'})<br>NIP: ${esc(LAP.nipm)||'……………………'}</div><div>${esc(LAP.tempat)||'……………'}, ${tgl(hari())}<br>Penguji K3/Ahli K3 Lingkungan Kerja${ttdImg(SET.penguji&&SET.ttd)}(${esc(SET.penguji||h.penguji)||'……………………………'})<br>NIP/No. Reg: ${esc(SET.nip||h.nip)||'……………………'}</div></div>`;
 }
-function pP(){
-  const s=final('S'),v=prev(s),t=s.map(r=>r.head.tanggal).sort();
-  return kop('Rekap Lampiran B')+'<h1>Rekap survei keluhan GOTRAK</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],...(F.pt?[['Perusahaan',F.pt]]:[]),['Departemen',F.dept||'Semua'],['Jumlah pekerja disurvei',s.length],['Pekerja risiko tinggi',s.filter(r=>calcS(r).lv===3).length+' orang']])
-  +`<h2>Prevalensi per bagian tubuh</h2><div class="side">${tubuh(warnaP(v))}<table class="g"><tr><th>Bagian tubuh</th><th>Pekerja dengan keluhan</th><th>Prevalensi</th><th>Risiko tinggi (≥ 8)</th></tr>${v.map(x=>`<tr><td>${x.nm}</td><td class="c">${x.n}</td><td class="c" ${x.p>30?`style="background:${WSHEET[3]}"`:''}><b>${fmt(Math.round(x.p*10)/10)}%</b></td><td class="c">${x.t}</td></tr>`).join('')}</table></div>
+const periode = a => { const t=a.map(r=>r.head.tanggal).sort(); return tgl(t[0])+(t[0]===t.at(-1)?'':' s.d. '+tgl(t.at(-1))); };
+const saring = () => [...(F.pt?[['Perusahaan',F.pt]]:[]),['Departemen',F.dept||'Semua']];
+const ttdRekap = () => ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd);
+function pP(){ const s=final('S');
+  return kop('Rekap Lampiran B')+'<h1>Rekap survei keluhan GOTRAK</h1>'+idt([['Periode',periode(s)],...saring(),['Jumlah pekerja disurvei',s.length],['Pekerja risiko tinggi',s.filter(r=>calcS(r).lv===3).length+' orang']])+isiKeluhan(s)+ttdRekap(); }
+function isiKeluhan(s){ const v=prev(s);
+  return `<h2>Prevalensi per bagian tubuh</h2><div class="side">${tubuh(warnaP(v))}<table class="g"><tr><th>Bagian tubuh</th><th>Pekerja dengan keluhan</th><th>Prevalensi</th><th>Risiko tinggi (≥ 8)</th></tr>${v.map(x=>`<tr><td>${x.nm}</td><td class="c">${x.n}</td><td class="c" ${x.p>30?`style="background:${WSHEET[3]}"`:''}><b>${fmt(Math.round(x.p*10)/10)}%</b></td><td class="c">${x.t}</td></tr>`).join('')}</table></div>
   <p class="foot">Merah: prevalensi di atas 30%, diprioritaskan untuk pengamatan dengan daftar periksa.</p>
-  <h2>Pekerja dengan keluhan berisiko tinggi</h2><table class="g"><tr><th>Nama</th><th>Jabatan</th><th>Departemen</th><th>Bagian tubuh</th><th>Skor</th></tr>${s.filter(r=>calcS(r).lv===3).sort((a,b)=>calcS(b).max-calcS(a).max).map(r=>{const c=calcS(r);return `<tr><td>${esc(r.head.nama)||'–'}</td><td>${esc(r.head.jabatan)}</td><td>${esc(r.head.dept)||'–'}</td><td>${c.tinggi.join(', ')}</td><td class="c"><b>${c.max}</b></td></tr>`;}).join('')||'<tr><td colspan="5" class="c">Tidak ada</td></tr>'}</table>`+ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd);
-}
+  <h2>Hasil per pekerja</h2><table class="g"><thead><tr><th>No.</th><th>Nama</th><th>Jabatan</th><th>Departemen</th><th>Tanggal</th><th>Keluhan (skor)</th><th>Skor tertinggi</th><th>Kemungkinan pekerjaan penyebab</th></tr></thead>${[...s].sort((a,b)=>calcS(b).max-calcS(a).max).map((r,i)=>{const c=calcS(r), k=r.sakit?BAGIAN.filter(([b])=>c.p[b]&&adaKeluhan(r.parts[b])).sort((a,b)=>c.p[b[0]].s-c.p[a[0]].s):[], kerja=[...new Set(k.map(([b])=>(r.parts[b].kerja||'').trim()).filter(Boolean))];
+    return `<tr><td class="c">${i+1}</td><td>${esc(r.head.nama)||'–'}</td><td>${esc(r.head.jabatan)}</td><td>${esc(r.head.dept)||'–'}</td><td class="c">${tgl(r.head.tanggal)}</td><td>${k.map(([b,nm])=>`${c.p[b].lv===3?'<b>':''}${nm}${sisi(r.parts[b])} (${c.p[b].s})${c.p[b].lv===3?'</b>':''}`).join(', ')||'Tidak ada'}</td><td class="c" style="background:${WSHEET[c.lv]||'none'}">${c.max?`<b>${c.max}</b> ${['','Rendah','Sedang','Tinggi'][c.lv]}`:'–'}</td><td>${esc(kerja.join('; '))||'–'}</td></tr>`;}).join('')}</table>`; }
 
 /* =====================================================================
    7. RULA, REBA, ROSA + SUDUT DARI FOTO
@@ -1154,6 +1198,11 @@ function rangka(p,geser){ const Lb=geser?letakLabel(p):{}, f=hurufL(p), X=q=>q[0
   return `<svg class="rangka" viewBox="0 0 ${p.a*1000} 1000" ${geser?'id="rangka"':''}>${TULANG.map(([a,b])=>`<line data-l="${a}-${b}" x1="${X(p.pts[a])}" y1="${Y(p.pts[a])}" x2="${X(p.pts[b])}" y2="${Y(p.pts[b])}" stroke="${Math.min(p.pts[a][2],p.pts[b][2])<.45?'#ffffff88':'#f2c53d'}" stroke-width="${8*u}" stroke-linecap="round"/>`).join('')}
   ${geser?TITIK.map(([k,l])=>{const L=Lb[k];return `<path data-gl="${k}" d="${garisL(p,k,L)}" stroke="#fff" stroke-width="${2.5*u}" stroke-dasharray="${7*u}" opacity=".75"/><g data-lb="${k}" transform="translate(${L[0]} ${L[1]})"><rect y="${-f*.65}" width="${L[2]}" height="${f*1.3}" rx="${f*.2}" fill="#1c2023" fill-opacity=".88"/><text x="${L[2]/2}" y="${f*.34}" text-anchor="middle" font-size="${f}" fill="#fff">${l}</text></g>`;}).join(''):''}
   ${TITIK.map(([k,l])=>`<g ${geser?`data-pt="${k}"`:''} transform="translate(${X(p.pts[k])} ${Y(p.pts[k])})"><title>${l}</title>${geser?`<circle r="${46*u}" fill="#0000"/>`:''}<circle r="${13*u}" fill="${p.pts[k][2]<.45?'#d9483d':'#fff'}" stroke="#1c2023" stroke-width="${6*u}"/></g>`).join('')}</svg>`; }
+// angka sudut di samping sendinya: sisi belakang untuk leher, badan, lutut; sisi depan untuk lengan
+function angkaSudut(r){ const p=r.pose, P=p.pts, W=p.a*1000, X=q=>q[0]*W, Y=q=>q[1]*1000, tengah=(a,b)=>[(P[a][0]+P[b][0])/2,(P[a][1]+P[b][1])/2], f=42*Math.max(1,p.a);
+  const di={leher:[tengah('pangkal','telinga'),-1],badan:[tengah('pinggul','pangkal'),-1],sandar:[tengah('pinggul','pangkal'),-1],lutut:[P.lutut,-1],lututO:[P.lutut,-1],lengan:[tengah('bahu','siku'),1],siku:[P.siku,1],perg:[P.perg,1]};
+  let akhir={}; return `<svg class="rangka" viewBox="0 0 ${W} 1000">${segs(r.type).filter(s=>s.src&&num(r.ang[s.k])!=null&&di[s.src]).map(s=>({t:fmt(num(r.ang[s.k]))+'°',q:di[s.src][0],d:di[s.src][1]*p.dir})).sort((a,b)=>a.q[1]-b.q[1]).map(({t,q,d})=>{ const w=f*(.55*t.length+.6); let y=Y(q); if(akhir[d]!=null) y=Math.max(y,akhir[d]+f*1.45); akhir[d]=y; const x=jepit(X(q)+d*(W*.09+w/2),w/2+4,W-w/2-4);
+    return `<rect x="${x-w/2}" y="${y-f*.68}" width="${w}" height="${f*1.36}" rx="${f*.25}" fill="#1c2023" stroke="#f2c53d" stroke-width="4"/><text x="${x}" y="${y+f*.36}" text-anchor="middle" font-size="${f}" font-weight="700" font-family="Arial,sans-serif" fill="#fff">${t}</text>`; }).join('')}</svg>`; }
 const SRC_NAMA={badan:'Badan',leher:'Leher',lengan:'Lengan atas',siku:'Siku',perg:'Pergelangan',lutut:'Tekukan lutut',lututO:'Sudut lutut',sandar:'Sandaran'};
 function daftarSudut(r){ const o=sudut(r.pose), sg=segs(r.type).filter(s=>s.src);
   return `<table class="t">${sg.map(s=>{ const a=o[s.src], i=a==null?null:s.cls(a), dekat=a!=null&&[-5,5].some(d=>s.cls(a+d)!==i);
@@ -1184,26 +1233,41 @@ function hasilP(r){ const c=calcP(r);
   ${c.baris.length?`<table class="t">${c.baris.map(([l,v])=>`<tr><td>${l}</td><td class="n">${v}</td></tr>`).join('')}</table>`:''}
   ${c.flag.length?`<h2>Penyumbang skor</h2><table class="t">${c.flag.map(s=>`<tr><td>${s.t}: ${s.c[pilih(r,s)][1].toLowerCase()}${(s.a||[]).filter(a=>r.v[s.k+'_'+a[0]]&&a[2]>0).map(a=>', '+a[1].toLowerCase()).join('')}</td><td class="n">${c.s[s.k]}</td></tr>`).join('')}</table>`:''}`; }
 function pPostur(r){
-  const h=r.head,c=calcP(r),m=METODE[r.type],f=r.pose&&r.photos.find(x=>x.id===r.pose.foto),lain=r.photos.filter(x=>x.data&&x!==f);
+  const h=r.head,c=calcP(r),m=METODE[r.type],f=r.pose&&r.photos.find(x=>x.id===r.pose.foto),lain=r.photos.filter(x=>isiFoto(r,x)&&x!==f);
   return kop(m.nm).replace('SNI 9011:2021','Penilaian postur kerja')+`<h1>${m.nm}: ${m.judul}</h1>`+idt([['Perusahaan',h.perusahaan],['Tanggal',tgl(h.tanggal)],['Departemen/bagian',h.dept],['Jenis pekerjaan',h.pekerjaan],['Nama',h.nama],['Posisi/jabatan',h.jabatan],['Postur/tugas dinilai',h.tugas[0]?.t],...(r.type==='O'?[]:[['Sisi tubuh',r.sisi]]),['No. data',r.id]])
   +`<div class="res" style="background:${WSHEET[c.lv]}"><span>Skor ${m.nm}: ${c.total}</span><span>${c.ket}</span></div>
-  ${f?.data?`<div class="side"><div class="fotopose">${`<img src="${f.data}" alt="">`}${rangka(r.pose)}</div><table class="g"><tr><th>Sudut dari foto</th><th>Nilai</th></tr>${segs(r.type).filter(s=>s.src).map(s=>`<tr><td>${SRC_NAMA[s.src]}</td><td class="c">${num(r.ang[s.k])==null?'dinilai manual':fmt(num(r.ang[s.k]))+'°'}</td></tr>`).join('')}</table></div>`:''}
+  ${isiFoto(r,f)?`<div class="side"><div class="fotopose">${`<img src="${isiFoto(r,f)}" alt="">`}${rangka(r.pose)}${angkaSudut(r)}</div><table class="g"><tr><th>Sudut dari foto</th><th>Nilai</th></tr>${segs(r.type).filter(s=>s.src).map(s=>`<tr><td>${SRC_NAMA[s.src]}</td><td class="c">${num(r.ang[s.k])==null?'dinilai manual':fmt(num(r.ang[s.k]))+'°'}</td></tr>`).join('')}</table></div>`:''}
   <h2>Rincian penilaian</h2><table class="g"><thead><tr><th>Bagian</th><th>Posisi</th><th style="width:14%">Sudut</th><th style="width:9%">Skor</th></tr></thead>${SEG[r.type].map(s=>{ if(Array.isArray(s)) return `<tr style="break-after:avoid"><td colspan="4" class="sec">${s[0]}</td></tr>`; if(!perlu(r,s)) return ''; const i=pilih(r,s);
     return `<tr><td>${s.t}</td><td>${s.c[i][1]}${(s.a||[]).filter(a=>r.v[s.k+'_'+a[0]]).map(a=>`; ${a[1].toLowerCase()} (${a[2]>0?'+':''}${a[2]})`).join('')}</td><td class="c">${num(r.ang[s.k])==null?'':fmt(num(r.ang[s.k]))+'°'}</td><td class="c"><b>${c.s[s.k]}</b></td></tr>`; }).join('')}</table>
   <h2>Perhitungan</h2><table class="g">${c.baris.map(([l,v])=>`<tr><td>${l}</td><td class="c" style="width:9%"><b>${v}</b></td></tr>`).join('')}<tr><td class="sec">Skor akhir ${m.nm}</td><td class="c"><b>${c.total}</b></td></tr></table>
-  ${lain.length?`<h2>Foto lain</h2><div class="pics">${lain.map(x=>`<img src="${x.data}" alt="">`).join('')}</div>`:''}
+  ${lain.length?`<h2>Foto lain</h2><div class="pics">${lain.map(x=>`<img src="${isiFoto(r,x)}" alt="">`).join('')}</div>`:''}
   <div class="utuh"><h2>Rekomendasi</h2><div class="txt">${esc(r.rekom)||'–'}</div><p class="foot">Metode: ${m.ref}.${r.pose?' Sudut dihitung dari titik sendi pada foto (perkiraan) dan perlu diverifikasi penguji.':''}</p>`+ttd(h,r.ttd)+'</div>';
 }
 const semuaP=()=>['R','E','O'].flatMap(final).sort((a,b)=>calcP(b).lv-calcP(a).lv||b.head.tanggal.localeCompare(a.head.tanggal));
 function rekapP(){ const p=semuaP(); return `<h2>Penilaian postur: ${p.length} data</h2>${p.length?`<div class="scroll"><table class="t"><tr><th>Metode</th><th>Departemen</th><th>Pekerjaan</th><th class="n">Skor</th><th>Hasil</th></tr>${p.map(r=>{const c=calcP(r);return `<tr><td>${METODE[r.type].nm}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}${r.head.tugas[0]?.t?'<br><span class="mut">'+esc(r.head.tugas[0].t)+'</span>':''}</td><td class="n"><span class="tag L${c.lv}">${c.total}</span></td><td>${c.pendek}</td></tr>`;}).join('')}</table></div><p><button class="btn p" data-a="cetakN">Cetak rekap postur</button></p>`:'<p class="mut">Belum ada RULA, REBA, atau ROSA pada filter ini.</p>'}`; }
-function pN(){ const p=semuaP(),t=p.map(r=>r.head.tanggal).sort(); return kop('Rekap').replace('SNI 9011:2021','RULA, REBA, ROSA')+'<h1>Rekap penilaian postur kerja</h1>'+idt([['Periode',tgl(t[0])+' s.d. '+tgl(t[t.length-1])],...(F.pt?[['Perusahaan',F.pt]]:[]),['Departemen',F.dept||'Semua'],['Jumlah penilaian',p.length],['Risiko tinggi',p.filter(r=>calcP(r).lv===3).length]])+`<br><table class="g"><thead><tr><th>No.</th><th>Metode</th><th>Tanggal</th><th>Departemen</th><th>Pekerjaan / postur</th><th>Skor</th><th>Interpretasi</th></tr></thead>${p.map((r,i)=>{const c=calcP(r);return `<tr><td class="c">${i+1}</td><td class="c">${METODE[r.type].nm}</td><td class="c">${tgl(r.head.tanggal)}</td><td>${esc(r.head.dept)}</td><td>${esc(r.head.pekerjaan)}${r.head.tugas[0]?.t?': '+esc(r.head.tugas[0].t):''}</td><td class="c"><b>${c.total}</b></td><td style="background:${WSHEET[c.lv]}">${c.ket}</td></tr>`;}).join('')}</table>`+ttd({penguji:SET.penguji,nip:SET.nip},SET.ttd); }
+function pN(){ const p=semuaP(); return kop('Rekap').replace('SNI 9011:2021','RULA, REBA, ROSA')+'<h1>Rekap penilaian postur kerja</h1>'+idt([['Periode',periode(p)],...saring(),['Jumlah penilaian',p.length],['Risiko tinggi',p.filter(r=>calcP(r).lv===3).length]])+isiPostur(p)+ttdRekap(); }
+const saranP = c => [...new Set(c.flag.map(x=>x.rek||KENDALI[x.g]))];
+function isiPostur(p){
+  return `<h2>Ringkasan penilaian postur</h2><table class="g"><thead><tr><th>No.</th><th>Metode</th><th>Tanggal</th><th>Nama pekerja</th><th>Departemen</th><th>Pekerjaan / postur</th><th>Skor</th><th>Interpretasi</th></tr></thead>${p.map((r,i)=>{const c=calcP(r),h=r.head;return `<tr><td class="c">${i+1}</td><td class="c">${METODE[r.type].nm}</td><td class="c">${tgl(h.tanggal)}</td><td>${esc(h.nama)||'–'}</td><td>${esc(h.dept)}</td><td>${esc(h.pekerjaan)}${h.tugas[0]?.t?': '+esc(h.tugas[0].t):''}</td><td class="c"><b>${c.total}</b></td><td style="background:${WSHEET[c.lv]}">${c.ket}</td></tr>`;}).join('')}</table>
+  <h2>Rincian per pengukuran</h2>${p.map((r,i)=>kartuP(r,i+1)).join('')}
+  <p class="foot">Sudut dihitung dari titik sendi pada foto (perkiraan) dan perlu diverifikasi penguji.</p>`; }
+function kartuP(r,no){ const c=calcP(r),h=r.head,f=fotoUtama(r),d=isiFoto(r,f),sg=segs(r.type).filter(s=>s.src&&perlu(r,s)),sr=saranP(c),pose=r.pose&&f&&f.id===r.pose.foto;
+  return `<div class="kartu"><div class="kf">${d?`<div class="fotopose"><img src="${d}" alt="">${pose?rangka(r.pose)+angkaSudut(r):''}</div>`:`<div class="nofoto">${f?'Foto tersimpan di Google Drive':'Tidak ada foto'}</div>`}</div>
+  <div><div class="kh"><b>${no}. ${METODE[r.type].nm}: ${esc(h.pekerjaan)}</b><span style="background:${WSHEET[c.lv]}">Skor ${c.total}</span></div>
+  <div class="ki">${[['Postur',h.tugas[0]?.t],['Pekerja',[h.nama||'(nama tidak diisi)',h.jabatan].filter(Boolean).join(', ')],['Departemen',h.dept],['Tanggal',tgl(h.tanggal)],['Penguji',h.penguji]].map(([l,v])=>`<div>${l}: <b>${esc(v)||'–'}</b></div>`).join('')}</div>
+  <table class="g"><tr><th>Bagian</th><th>Sudut</th><th>Posisi</th><th>Skor</th></tr>${sg.map(s=>{const x=pilih(r,s),a=num(r.ang[s.k]);return `<tr><td>${SRC_NAMA[s.src]}</td><td class="c">${a==null?'manual':fmt(a)+'°'}</td><td>${x==null?'–':s.c[x][1]}</td><td class="c" ${c.s[s.k]>=s.th?`style="background:${WSHEET[2]}"`:''}><b>${c.s[s.k]??'–'}</b></td></tr>`;}).join('')}</table>
+  <div class="kr"><b>Hasil:</b> ${c.ket}<br><b>Rekomendasi${r.rekom?.trim()||!sr.length?'':' (saran otomatis, belum ditinjau penguji)'}:</b>${r.rekom?.trim()?`<div class="txt">${esc(r.rekom.trim())}</div>`:sr.length?`<ul>${sr.map(x=>`<li>${x}</li>`).join('')}</ul>`:' –'}</div></div></div>`; }
+function pSemua(){ const s=final('S'),p=semuaP(),a=[...s,...p];
+  return kop('Rekap keluhan dan postur')+'<h1>Rekap hasil pengukuran ergonomi</h1>'+idt([['Periode',periode(a)],...saring(),['Pekerja disurvei',s.length],['Keluhan risiko tinggi',s.filter(r=>calcS(r).lv===3).length+' orang'],['Penilaian postur',p.length],['Postur risiko tinggi',p.filter(r=>calcP(r).lv===3).length]])
+  +(s.length?'<div class="bagian">A. Survei keluhan GOTRAK</div>'+isiKeluhan(s):'')+(p.length?`<div class="bagian ${s.length?'hal':''}">${s.length?'B':'A'}. Penilaian postur kerja</div>`+isiPostur(p):'')+ttdRekap(); }
 Object.assign(A,{
   pos:b=>{ delete C.ang[b.dataset.k]; C.v[b.dataset.k]=+b.dataset.v; touch(); draw(); },
   arah:()=>{ C.pose.dir*=-1; if(C.pose.pakai) terapkan(C); touch(); draw(); },
   sisi:()=>{ const p=C.pose; C.pose={...p,...susun(C.lm,p.a,p.sisi==='ka'?'ki':'ka'),dir:p.dir,foto:p.foto}; C.sisi=C.pose.sisi==='ka'?'Kanan':'Kiri'; if(p.pakai) terapkan(C); touch(); draw(); },
   orang:()=>{ tandai=!tandai; draw(); if(tandai) $('#fp').scrollIntoView({block:'center'}); },
   pakai:()=>{ terapkan(C); touch(); draw(); },
-  cetakN:()=>cetak('Rekap Postur Kerja - '+hari(),pN()),
+  cetakN:async()=>{ if(await siapkanFoto(semuaP().map(r=>[r,fotoUtama(r)]))) cetak('Rekap Postur Kerja - '+hari(),pN()); },
+  cetakSemua:async()=>{ if(await siapkanFoto(semuaP().map(r=>[r,fotoUtama(r)]))) cetak('Rekap Ergonomi - '+hari(),pSemua()); },
   salin:b=>{ const a=C,r=baru(b.dataset.v); r.head=structuredClone(a.head); r.sisi=a.sisi; r.photos=a.photos.map(f=>({id:Math.random().toString(36).slice(2,8),data:f.data,lama:f.id})).filter(f=>f.data); r.lm=a.lm; if(a.pose){ r.pose=structuredClone(a.pose); r.pose.foto=r.photos.find(f=>f.lama===a.pose.foto)?.id; r.pose.auto=[]; if(a.pose.pakai) terapkan(r); } r.photos.forEach(f=>delete f.lama); go('form',r); step=2; touch(); draw(); toast('Identitas, foto, dan sudut sudah disalin. Lengkapi sisanya.'); }
 });
 /* ---------- tanda tangan ---------- */
@@ -1259,7 +1323,7 @@ async function siapkanPose(){ if(GAS||!('caches' in window)) return; try{ const 
   addEventListener('hashchange',cekUndangan);
   addEventListener('online',()=>{ sync(); segarkan().catch(()=>{}); }); addEventListener('offline',bar);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ sync(); if(ditahan()||Date.now()-terakhirSelaras>6e4) segarkan().then(()=>{ if(!ditahan()) sync(); }).catch(()=>{}); } });
-  setInterval(()=>{ if(pend().length) sync(); if(SET.opsiBaru&&!SET.lamaServer&&siap()) selaras().catch(()=>{}); },30000);
+  setInterval(()=>{ if(pend().length) sync(); if(SET.opsiBaru&&!SET.lamaServer&&siap()) selaras().catch(()=>{}); if(!petugas()&&siap()&&!document.hidden&&['home','rekap'].includes(V)&&Date.now()-terakhirSelaras>6e4) segarkan().catch(()=>{}); },30000);
   if(!await cekUndangan()){ sync(); segarkan().then(()=>sync()).catch(()=>{}); }
 })();
 </script>
