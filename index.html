@@ -451,7 +451,7 @@ async function sync(manual){
       const res=await call({action:'save',id:r.id,type:r.type,flat:out.flat,color:out.color,
         rec:{...rec,photos:photos.map(f=>({id:f.id,url:f.url||''}))},
         photos:photos.filter(f=>f.data&&!f.url).map(f=>({id:f.id,data:f.data}))});
-      if(!res.ok){ const e=new Error(res.error); e.server=true; throw e; }
+      if(!res.ok){ if(res.code==='KEY'&&petugas()){ SET.putus=true; await kv('set',SET); } const e=new Error(res.error); e.server=true; throw e; }
       const now=R.get(r.id); if(!now) continue;
       now.photos.forEach(f=>{ if(res.photos[f.id]) f.url=res.photos[f.id]; });
       if(now.updatedAt===at){ now.status='synced'; n++; if(now.deleted){ await drop(now.id); continue; } }
@@ -467,8 +467,9 @@ const petugas = () => SET.peran==='petugas';
 let tO;
 function ubahOpsi(){ if(petugas()) return kv('set',SET); SET.opsiBaru=Date.now(); kv('set',SET); clearTimeout(tO); tO=setTimeout(()=>selaras().catch(()=>{}),1500); }
 async function selaras(res){ // peran + daftar departemen/jabatan disamakan dengan Sheet
-  if(!siap()) return; res??=await call({action:'ping'}); if(!res.ok) return res;
-  SET.peran=res.peran||'admin'; SET.lamaServer=!res.peran;
+  if(!siap()) return; res??=await call({action:'ping'});
+  if(!res.ok){ if(res.code==='KEY'&&petugas()){ SET.putus=true; await kv('set',SET); } return res; }
+  delete SET.putus; SET.peran=res.peran||'admin'; SET.lamaServer=!res.peran;
   if(res.peran){ const isiLokal=Object.values(SET.opsi||{}).some(a=>a.length);
     if(!petugas()&&(SET.opsiBaru||(!res.opsi&&isiLokal))){ const at=SET.opsiBaru, k=await call({action:'opsi',opsi:SET.opsi}); if(k.ok&&SET.opsiBaru===at) delete SET.opsiBaru; }
     else if(res.opsi) SET.opsi=res.opsi; }
@@ -479,8 +480,12 @@ const GS='https://script.google.com/', UNDANG='#gabung=';
 const linkUndang = k => location.origin+location.pathname.replace(/index\.html$/,'')+UNDANG+kode([SET.url.slice(GS.length,-5),k,SET.perusahaan||'',SET.alamat||'']);
 async function gabung(teks){ // teks = link undangan
   let u; try{ const [a,k,pr,al]=bacaKode(teks.split(UNDANG)[1].trim()); u={url:GS+a+'/exec',key:k,perusahaan:pr,alamat:al}; if(!/^(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+$/.test(a)||!/^GTK-\w+$/.test(k)) throw 0; }catch(e){ return toast('Link undangan tidak lengkap. Minta link baru.'); }
-  if(siap()&&(SET.url!==u.url||SET.key!==u.key)&&!await tanya('Perangkat ini sudah tersambung. Ganti sambungannya dengan undangan ini?','Ganti')) return;
-  Object.assign(SET,u); delete SET.opsiBaru; await kv('set',SET);
+  if(siap()&&petugas()&&SET.url!==u.url){ // petugas terkunci ke Sheet-nya, kecuali sambungan lama memang sudah mati
+    if(!navigator.onLine) return toast('Perlu sinyal untuk memeriksa undangan ini.');
+    const lama=await call({action:'ping'}).catch(()=>null); if(lama?.ok) return toast('Perangkat ini terkunci ke Google Sheet yang sekarang. Undangan ke Sheet lain tidak dipakai.');
+    if(!await tanya('Undangan ini mengarah ke Google Sheet lain. Data yang belum terkirim akan masuk ke sana. Lanjutkan hanya kalau link ini dari admin.','Lanjutkan')) return; }
+  else if(siap()&&!petugas()&&(SET.url!==u.url||SET.key!==u.key)&&!await tanya('Perangkat ini tersambung sebagai admin. Kalau dilanjutkan, perangkat ini menjadi petugas dan kunci admin di sini terhapus.','Jadi petugas')) return;
+  Object.assign(SET,u,{peran:'petugas'}); delete SET.putus; delete SET.opsiBaru; await kv('set',SET);
   if(!(SET.penguji||'').trim()){ const n=await tulis('Tersambung. Siapa nama kamu? Nama ini tercatat sebagai penguji di setiap data.','Simpan'); if(n.trim()) SET.penguji=n.trim(); await kv('set',SET); }
   try{ const r=await selaras(); toast(r.ok?'Siap dipakai. Data otomatis masuk ke Google Sheet.':r.error); netErr=''; }catch(e){ toast('Undangan tersimpan. Sambungan dicek lagi saat ada sinyal.'); }
   go('home'); sync(); }
@@ -740,7 +745,9 @@ function vRekap(){
 }
 function vSet(){
   const form=`<div class="grid">${GAS?'':inp('set.url','URL web app Apps Script, atau link undangan',{w:1,ph:'https://script.google.com/macros/s/…/exec',m:'url'})}${inp('set.key','Kunci akses',{w:1,i:'(kosongkan kalau memakai link undangan)',ph:'GTK-…',x:'autocomplete="off" autocapitalize="characters"'})}</div><p><button class="btn p" data-a="tes">${GAS?'Tes sambungan':'Sambungkan'}</button></p>`;
-  return `<h1>Pengaturan</h1><h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.${petugas()?' Data kamu terkirim ke Sheet admin.':''}</p>${SET.lamaServer?'<div class="warn">Undangan dan daftar pilihan terpusat butuh Kode.gs versi baru di Apps Script.</div>':''}<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`:form}
+  const kunciP=`${SET.putus?`<div class="warn">Undangan kamu sudah tidak berlaku, jadi data belum bisa terkirim. Data tetap aman di perangkat ini. Minta link baru ke admin, lalu tempel di sini.</div><div class="grid">${inp('f.undang','Link undangan baru',{w:1,m:'url'})}</div><p><button class="btn p" data-a="pakaiUndangan">Pakai link ini</button></p>`:'<p class="mut">Sambungan diatur admin dan tidak bisa diubah dari perangkat ini.</p>'}
+  <details class="arti"><summary>Masuk sebagai admin</summary><div class="grid">${inp('f.kunci','Kunci admin',{w:1,t:'password',x:'autocomplete="off"'})}</div><p><button class="btn" data-a="jadiAdmin">Masuk</button></p></details>`;
+  return `<h1>Pengaturan</h1><h2>Sambungan ke Google Sheet</h2>${siap()?`<p>Tersambung sebagai <b>${petugas()?'petugas':'admin'}</b>.${petugas()?' Data kamu terkirim ke Sheet admin.':''}</p>${SET.lamaServer?'<div class="warn">Undangan dan daftar pilihan terpusat butuh Kode.gs versi baru di Apps Script.</div>':''}${petugas()?kunciP:`<details class="arti"><summary>Ubah sambungan</summary>${form}</details>`}`:form}
   ${vUndang()}
   ${GAS?'<div class="warn">Halaman ini versi Apps Script: harus dibuka saat ada sinyal. Setelah terbuka, pengisian tetap jalan tanpa sinyal selama halaman tidak ditutup atau dimuat ulang.</div>':''}
   <h2>Kop dan data tetap</h2><div class="grid">${inp('set.perusahaan','Perusahaan')}${inp('set.alamat','Alamat/jobsite')}${inp('set.penguji','Nama penguji')}${inp('set.nip','NIP/No. Reg')}</div>
@@ -788,6 +795,11 @@ const A = {
   undang:()=>mintaUndangan(false),
   gantiUndangan:async()=>{ if(await tanya('Batalkan semua undangan yang sudah dibagikan? Petugas yang memakainya tidak bisa mengirim data sampai membuka link baru. Data yang belum terkirim tetap aman di HP mereka.','Batalkan')) mintaUndangan(true); },
   salinUndangan:async()=>{ try{ await navigator.clipboard.writeText(undangan); toast('Link disalin.'); }catch(e){ await tulisSalin(undangan); } },
+  pakaiUndangan:async()=>{ const l=F.undang||''; if(!l.includes(UNDANG)) return toast('Tempel link undangan yang lengkap dari admin.'); F.undang=''; await gabung(l); },
+  jadiAdmin:async()=>{ const key=(F.kunci||'').trim(); if(!key) return toast('Isi dulu kunci admin.'); const lama=SET.key; let r; SET.key=key;
+    try{ r=await call({action:'ping'}); }catch(e){} SET.key=lama;
+    if(!r) return toast('Perlu sinyal untuk memeriksa kunci.'); if(!r.ok||r.peran!=='admin') return toast('Kunci admin salah.');
+    SET.key=key; F.kunci=''; await selaras(r); toast('Sekarang tersambung sebagai admin.'); netErr=''; draw(); sync(); },
   tes:async()=>{ if((SET.url||'').includes(UNDANG)){ const l=SET.url; SET.url=''; SET.key=''; return gabung(l); } SET.url=(SET.url||'').trim(); SET.key=(SET.key||'').trim(); await kv('set',SET); if(!siap()) return toast('Lengkapi dulu URL dan kunci akses.');
     if(!GAS&&!/^https:\/\/script\.google\.com\/.+\/exec$/.test(SET.url)) return toast('URL harus diawali https://script.google.com dan diakhiri /exec.');
     toast('Mengetes…'); try{ const r=await call({action:'ping'}); if(!r.ok) return toast(r.error); await selaras(r); toast('Tersambung.'); netErr=''; draw(); sync(); }catch(e){ toast('Tidak tersambung. Cek sinyal, URL, dan akses web app harus "Anyone".'); } },
